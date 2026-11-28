@@ -274,12 +274,13 @@ impl<'a> Lexer<'a> {
     fn consume_builtin(&mut self, start: usize) -> Status<Token<'a>> {
         let mut end = start + 1;
         if self
-            .next_if(|_| {
-                SYMBOLS.contains(&self.input[start..end + 1].as_bytes())
-                    || OPERATORS.contains(&self.input[start..end + 1].as_bytes())
+            .next_if(|chr| {
+                SYMBOLS.contains(&self.input[start..end + chr.len_utf8()].as_bytes())
+                    || OPERATORS.contains(&self.input[start..end + chr.len_utf8()].as_bytes())
             })
             .is_some()
         {
+            // symbols and operators are ascii
             end += 1;
         }
 
