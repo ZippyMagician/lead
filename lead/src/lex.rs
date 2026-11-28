@@ -4,7 +4,7 @@ use std::str::CharIndices;
 use crate::builtins::operators::Operator;
 use crate::builtins::symbols::Symbol;
 use crate::builtins::{OPERATORS, SYMBOLS};
-use crate::utils::error::{Error, Status, err};
+use crate::utils::error::{Status, err};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TokenTag {
@@ -86,9 +86,9 @@ impl<'a> Lexer<'a> {
         loop {
             let status = self.consume_token();
             match status {
-                Ok(tok) => self.tokens.push(tok),
-                Err(Error::Complete) => break,
-                Err(e) => return Err(e),
+                Some(Ok(tok)) => self.tokens.push(tok),
+                Some(Err(e)) => return Err(e),
+                None => break,
             }
         }
         self.tokens.push((TokenTag::EOF, ""));
@@ -101,26 +101,30 @@ impl<'a> Lexer<'a> {
     }
 
     #[inline]
-    fn consume_token(&mut self) -> Status<Token<'a>> {
-        let (start, chr) = self.chars.next().ok_or(Error::Complete)?;
-        match chr {
+    fn consume_token(&mut self) -> Option<Status<Token<'a>>> {
+        let (start, chr) = loop {
+            let (start, chr) = self.chars.next()?;
+            if chr == '\n' || chr == '\t' || !chr.is_whitespace() {
+                break (start, chr);
+            }
+        };
+        Some(match chr {
             '_' | 'e' | '.' | '0'..='9' => self.maybe_number(chr, start),
-            '\t' => Ok((TokenTag::Tab, &self.input[start..start + 1])),
-            c if c.is_whitespace() => self.consume_whitespace(c, start),
+            '\t' => tok!(Tab, &self.input[start..start + 1]),
+            '\n' => {
+                self.line += 1;
+                tok!(Newline, &self.input[start..start + 1])
+            }
+            '-' if self.next_if(|c| c == '-').is_some() => Ok(self.skip_comment()?),
             c if c.is_ascii_punctuation() => self.maybe_builtin(c, start),
             _ => self.consume_lit(chr, start),
             // _ => err!(Syntax, "Unrecognized token."),
-        }
+        })
     }
 
     fn maybe_builtin(&mut self, chr: char, start: usize) -> Status<Token<'a>> {
-        if chr == '-' && self.next_if(|c| c == '-').is_some() {
-            return self.skip_comment().ok_or(Error::Complete);
-        } else if chr == ':' {
-            return Ok((TokenTag::Colon, &self.input[start..start + 1]));
-        }
-
         match chr {
+            ':' => tok!(Colon, &self.input[start..start + 1]),
             '\'' => self.consume_string(start),
             '`' => self.maybe_char(start),
             '{' => {
@@ -153,16 +157,6 @@ impl<'a> Lexer<'a> {
             }
             _ => self.consume_builtin(start),
         }
-    }
-
-    #[inline]
-    fn consume_whitespace(&mut self, chr: char, start: usize) -> Status<Token<'a>> {
-        if chr == '\n' {
-            self.line += 1;
-            return tok!(Newline, &self.input[start..start + 1]);
-        }
-
-        self.consume_token()
     }
 
     #[inline]
@@ -285,8 +279,9 @@ impl<'a> Lexer<'a> {
         let mut end = start + 1;
         if self
             .next_if(|chr| {
-                SYMBOLS.contains(&self.input[start..end + chr.len_utf8()].as_bytes())
-                    || OPERATORS.contains(&self.input[start..end + chr.len_utf8()].as_bytes())
+                (chr == ':' || chr == '.')
+                    && (SYMBOLS.contains(&self.input[start..end + 1].as_bytes())
+                        || OPERATORS.contains(&self.input[start..end + 1].as_bytes()))
             })
             .is_some()
         {

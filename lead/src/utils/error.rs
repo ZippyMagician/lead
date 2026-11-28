@@ -6,7 +6,6 @@ use std::num::{ParseFloatError, ParseIntError};
 
 #[derive(Clone, Debug)]
 pub enum Error {
-    Complete,
     NaN,
     MemoryFault(Cow<'static, str>),
     Syntax(Cow<'static, str>),
@@ -48,7 +47,6 @@ impl Display for Error {
         use Error::*;
 
         match self {
-            Complete => write!(f, "Completion"),
             MemoryFault(s) => write!(f, "MEMORY [-1]: {s}"),
             NaN => write!(f, "NUMERIC [0]"),
             Syntax(s) => write!(f, "SYNTAX [1]: {s}"),

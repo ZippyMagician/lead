@@ -11,7 +11,7 @@ use std::rc::Rc;
 use super::scalar::{self, Boxed, Scalar};
 use crate::utils::Arena;
 use crate::utils::display_boxed_lines;
-use crate::utils::error::{Error, Status, err};
+use crate::utils::error::{Status, err};
 use crate::utils::list::with_list;
 
 use ordered_float::OrderedFloat;

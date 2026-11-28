@@ -9,7 +9,7 @@ use crate::lex::{Token, TokenTag};
 use crate::scope::{Scope, ScopeInternal};
 use crate::types::list::{Array, List};
 use crate::types::scalar::{self, Boxed};
-use crate::utils::error::{Error, Status, err};
+use crate::utils::error::{Status, err};
 use crate::utils::number::*;
 use crate::utils::{Arena, generate_block};
 
@@ -112,7 +112,6 @@ impl<'a> Parser<'a> {
                 nodes.push(*r);
             }
             Ok(node) => nodes.push(node),
-            Err(Error::Complete) => {}
             Err(e) => return Err(e),
         }
         Ok(())
@@ -122,8 +121,10 @@ impl<'a> Parser<'a> {
     pub fn parse(&mut self) -> Status {
         while let Some(token) = self.tokens.next() {
             self.i += 1;
-            let status = self.consume_node(token);
-            Self::unpack_node(&mut self.nodes, status)?;
+            match self.consume_node(token) {
+                None => break,
+                Some(status) => Self::unpack_node(&mut self.nodes, status)?,
+            }
         }
         self.nodes.push(Node::Line);
         self.second_pass()?;
@@ -140,10 +141,10 @@ impl<'a> Parser<'a> {
         &self.nodes
     }
 
-    pub fn consume_node(&mut self, t: &'a Token<'a>) -> Status<Node<'a>> {
+    pub fn consume_node(&mut self, t: &'a Token<'a>) -> Option<Status<Node<'a>>> {
         use TokenTag::*;
 
-        match t.0 {
+        Some(match t.0 {
             Number => self.consume_primitive_num(t),
             Float => self.consume_primitive_num(t),
             String => self.consume_primitive_string(t.1),
@@ -164,9 +165,9 @@ impl<'a> Parser<'a> {
             OpenParen => self.consume_group(),
             OpenCurly => self.consume_block(TokenTag::CloseCurly),
             Colon => self.maybe_assign(),
-            EOF => err!(Complete),
+            EOF => return None,
             _ => err!(Syntax, format!("Unexpected token {:?}.", t.1)),
-        }
+        })
     }
 
     fn maybe_tag(&mut self) -> Status<Node<'a>> {
@@ -187,7 +188,13 @@ impl<'a> Parser<'a> {
                     self.i += 1;
                     self.consume_tag(*t, tag)
                 }
-                next => Ok(Node::Two(Node::Function(sym).into(), self.consume_node(next)?.into())),
+                next => {
+                    if let Some(next) = self.consume_node(next) {
+                        Ok(Node::Two(Node::Function(sym).into(), next?.into()))
+                    } else {
+                        Ok(Node::Function(sym))
+                    }
+                },
             }
         } else {
             Ok(Node::Function(sym))
@@ -461,8 +468,10 @@ impl<'a> Parser<'a> {
                     self.tokens.next_if(|(t, c)| *t != TokenTag::Symbol || *c != ";" && *c != "}")
                 {
                     self.i += 1;
-                    let node = self.consume_node(tok);
-                    Self::unpack_node(&mut self.nodes, node)?;
+                    match self.consume_node(tok) {
+                        None => break,
+                        Some(node) => Self::unpack_node(&mut self.nodes, node)?,
+                    }
                 }
                 self.tokens.next_if(|(_, c)| *c == ";");
                 self.second_pass()?;
@@ -497,8 +506,10 @@ impl<'a> Parser<'a> {
                 .all(|g| *g == TokenTag::Newline && tag != TokenTag::Newline || *g != *t)
         }) {
             self.i += 1;
-            let node = self.consume_node(tok);
-            Self::unpack_node(&mut self.nodes, node)?;
+            match self.consume_node(tok) {
+                None => break,
+                Some(node) => Self::unpack_node(&mut self.nodes, node)?,
+            }
         }
         self.upto_store.pop();
         self.second_pass()?;
@@ -514,8 +525,10 @@ impl<'a> Parser<'a> {
             self.tokens.next_if(|(t, _)| self.upto_store.last().is_none_or(|g| *g != *t))
         {
             self.i += 1;
-            let node = self.consume_node(tok);
-            Self::unpack_node(&mut self.nodes, node)?;
+            match self.consume_node(tok) {
+                None => break,
+                Some(node) => Self::unpack_node(&mut self.nodes, node)?,
+            }
             if self.nodes.is_empty()
                 || check(unsafe { self.nodes.get_unchecked(self.nodes.len() - 1) })
             {
