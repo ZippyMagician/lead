@@ -143,6 +143,8 @@ impl<'a> Lexer<'a> {
             }
             '(' => tok!(OpenParen, &self.input[start..start + 1]),
             ')' => tok!(CloseParen, &self.input[start..start + 1]),
+            // FIXME: Support symbols '].', ']:'.
+            // NOTE:  Must additionally updater parsing
             ']' => {
                 // Look behind for tags
                 if self.tokens.len() > 1

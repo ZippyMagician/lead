@@ -12,6 +12,11 @@ cargo install --path lead-cli --features ffi
 ```
 to compile with the supporting FFI linking internals `[]extern` and `[]link`.
 
+In order to drop the syntax highlighting/readline support in the CLI, use
+```
+cargo install --path lead-cli --no-default-features
+```
+
 For building the web assembly target, ensure you have `wasm-bindgen` installed and accessible on the path. Use
 ```
 RUSTFLAGS='--cfg=getrandom_backend="wasm_js"' cargo build --package lead-wasm --target=wasm32-unknown-unknown --release
