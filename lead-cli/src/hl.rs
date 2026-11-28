@@ -70,9 +70,11 @@ pub fn highlight(src: &str) -> String {
 
     let mut out = String::new();
     let mut pos = 0;
-    for &(tag, s) in lx.tokens() {
+    for &(mut tag, s) in lx.tokens() {
         if tag == TokenTag::EOF {
             break;
+        } else if tag == TokenTag::OpenBracket || tag == TokenTag::CloseBracket {
+            tag = TokenTag::Symbol; // always render magenta
         }
         let mut start = s.as_ptr() as usize - base;
         let mut end = start + s.len();
