@@ -65,7 +65,17 @@ impl<'a> Lexer<'a> {
         Self { input, chars: input.char_indices().peekable(), line: 0, tokens: Vec::new() }
     }
 
-    #[inline]
+    // For `lead_cli::hl::highlight`
+    pub fn new_hl(input: &'a str) -> Self {
+        Self { input, chars: input.char_indices().peekable(), line: 0, tokens: Vec::new() }
+    }
+
+    #[inline(always)]
+    pub fn input(&self) -> &'a str {
+        self.input
+    }
+
+    #[inline(always)]
     fn next_if(&mut self, f: impl FnOnce(char) -> bool) -> Option<(usize, char)> {
         self.chars.next_if(|&(_, c)| f(c))
     }

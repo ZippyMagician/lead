@@ -4,6 +4,7 @@
 Cargo.lock
 
 *.vim
+history.txt
 
 /test/*.o
 /test/*.so

@@ -12,6 +12,7 @@ mimalloc = "0.1.52"
 ordered-float = "5.5.0"
 typed-arena = "2.0.2"
 lead = { path = "../lead" }
+rustyline = { version = "19.0.0", features = ["default", "derive"] }
 
 [features]
 default = []

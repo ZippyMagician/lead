@@ -3,10 +3,12 @@
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
+mod hl;
+
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::ffi::{OsStr, OsString};
-use std::io::{self, IsTerminal, Read, Write};
+use std::io::{self, IsTerminal, Read};
 use std::rc::Rc;
 
 use lead_core::exec::Exec;
@@ -15,6 +17,9 @@ use lead_core::parse::Parser;
 use lead_core::scope::{Scope, new_scope};
 use lead_core::types::list::{Array, List};
 use lead_core::utils::{Arena, error::Status, heap::Heap};
+
+use rustyline::error::ReadlineError;
+use rustyline::{Cmd, Config, Editor, KeyEvent};
 
 #[derive(Debug, PartialEq, Eq)]
 enum Mode {
@@ -108,7 +113,7 @@ fn eval(code: &str, args: &Args, exec: &mut Exec, scope: &Scope, arena: &Arena) 
     Ok(())
 }
 
-fn main() -> io::Result<()> {
+fn main() -> rustyline::Result<()> {
     let arena = Rc::new(RefCell::new(Heap::new()));
     let scope = new_scope();
     let mut exec = Exec::new(arena.clone(), scope.clone());
@@ -162,24 +167,30 @@ fn main() -> io::Result<()> {
     }
 
     println!(concat!("lead-cli (ayr-deriv) ", env!("CARGO_PKG_VERSION"), ":"));
-    let stdin = io::stdin();
-    let mut stdout = io::stdout();
-    let mut buf = String::with_capacity(100);
+    // https://docs.rs/crate/rustyline/latest/source/examples/example.rs
+    let config = Config::builder().history_ignore_space(true).build();
+    let mut rl = Editor::<hl::LeadHighlighter, _>::with_default(config)?;
+    rl.bind_sequence(KeyEvent::alt('n'), Cmd::HistorySearchForward);
+    rl.bind_sequence(KeyEvent::alt('p'), Cmd::HistorySearchBackward);
+    if rl.load_history("history.txt").is_err() {
+        println!("No previous history.");
+    }
     loop {
-        print!("    ");
-        stdout.flush()?;
-
-        buf.clear();
-        if stdin.read_line(&mut buf)? == 0 {
-            break;
-        }
-
-        let line = buf.trim_end_matches('\r');
-        if let Err(e) = eval(&line, &args, &mut exec, &scope, &arena) {
-            println!("{e}");
+        match rl.readline("    ") {
+            Ok(line) => {
+                rl.add_history_entry(line.as_str())?;
+                if let Err(e) = eval(&line, &args, &mut exec, &scope, &arena) {
+                    println!("\x1b[31;1m{e}\x1b[0m");
+                }
+            }
+            Err(ReadlineError::Interrupted | ReadlineError::Eof) => break,
+            Err(e) => {
+                println!("{e}");
+                break;
+            }
         }
     }
-    Ok(())
+    rl.append_history("history.txt")
 }
 
 const HELP: &str = concat!(
