@@ -23,7 +23,7 @@ use lead_core::types::list::{Array, List};
 use lead_core::utils::{Arena, error::Status, heap::Heap};
 
 #[cfg(feature = "readline")]
-use rustyline::{Cmd, Config, Editor, KeyEvent, error::ReadlineError};
+use rustyline::{Cmd, Config, Editor, KeyCode, KeyEvent, Modifiers, error::ReadlineError};
 
 #[derive(Debug, PartialEq, Eq)]
 enum Mode {
@@ -206,11 +206,21 @@ fn main() -> Res {
         let mut rl = Editor::<hl::LeadHighlighter, _>::with_default(config)?;
         rl.bind_sequence(KeyEvent::alt('n'), Cmd::HistorySearchForward);
         rl.bind_sequence(KeyEvent::alt('p'), Cmd::HistorySearchBackward);
+
+        rl.bind_sequence(KeyEvent(KeyCode::Tab, Modifiers::NONE), Cmd::Insert(1, "\t".to_string()));
+        rl.bind_sequence(KeyEvent::ctrl('n'), Cmd::Insert(1, "\n".to_string()));
         if rl.load_history("history.txt").is_err() {
             println!("No previous history.");
         }
         loop {
             match rl.readline("    ") {
+                Ok(line) if line.as_str() == "[]help" => {
+                    println!("CLI wraps standard readline keybinds, as well as:");
+                    println!("  <Alt-N>       Search history -- fwd");
+                    println!("  <Alt-P>       Search history -- back");
+                    println!("  <Ctrl-N>      Insert literal newline");
+                    println!("See specs/README.md for language overview");
+                }
                 Ok(line) => {
                     rl.add_history_entry(line.as_str())?;
                     if let Err(e) = eval(&line, &args, &mut exec, &scope, &arena) {
