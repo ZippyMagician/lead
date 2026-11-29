@@ -13,3 +13,6 @@ pub mod types;
 
 #[cfg(feature = "ffi")]
 pub mod ffi;
+
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+

@@ -172,7 +172,7 @@ fn main() -> Res {
         }
     }
 
-    println!(concat!("lead-cli (ayr-deriv) ", env!("CARGO_PKG_VERSION"), ":"));
+    println!("{}:", HEADER);
 
     #[cfg(not(feature = "readline"))]
     {
@@ -237,10 +237,30 @@ fn main() -> Res {
     }
 }
 
-const HELP: &str = concat!(
-    "lead-cli (ayr-deriv) ",
-    env!("CARGO_PKG_VERSION"),
-    r#"
+macro_rules! concat_str {
+    ($($s:expr),+ $(,)?) => {{
+        const LEN: usize = 0 $(+ $s.len())+;
+        const BYTES: [u8; LEN] = {
+            let mut out = [0u8; LEN];
+            let mut pos = 0;
+            $(
+                let b = $s.as_bytes();
+                let mut i = 0;
+                while i < b.len() {
+                    out[pos] = b[i];
+                    i += 1;
+                    pos += 1;
+                }
+            )+
+            assert!(pos == LEN);
+            out
+        };
+        unsafe { ::std::str::from_utf8_unchecked(&BYTES) }
+    }};
+}
+
+const HEADER: &str = concat_str!("lead (", lead_core::VERSION, ")");
+const HELP: &str = concat_str!(HEADER, r#"
 Usage:
     lead <file> [flags] - Runs file
     lead [flags]        - Runs CLI
