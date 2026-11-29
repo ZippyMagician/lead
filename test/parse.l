@@ -8,10 +8,10 @@ ParseLst:{{
 rslt:0#0
 [val:rest]:y
 cond:{{']'=":>rest}}
-(|cond 0):{{
+(|cond()):{{
     [val:rest]:ParseVal rest
     rslt:rslt,val
-}}".cond 0	(<rslt),1}rest -- there's no while, only do until
+}}".cond 0	()
 (<rslt),1}rest
 }}
 
