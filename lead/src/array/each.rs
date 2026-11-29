@@ -1,3 +1,5 @@
+use std::cmp::Ordering;
+
 use crate::array::arith;
 use crate::builtins::symbols::Symbol;
 use crate::function::{Function, Opts};
@@ -136,8 +138,22 @@ pub fn reduce(f: &Function, a: Type, o: &Opts) -> Status<Type> {
         }
 
         let tag = a.get_type();
-        let mut items = a.ranked(a.dims() - 1)?.into_iter().rev(); // right to left
+        let ranked = a.ranked(a.dims() - 1)?;
+        let size = ranked.len();
+        let mut items = ranked.into_iter().rev(); // right to left
         let mut acc = items.next().unwrap();
+
+        // comparison reductions over pairs
+        if let Some(s) = &f.s && size == 2 {
+            match s {
+                Symbol::LeftArrow => return Ok(Array::scalar(items.next().unwrap().cmp(&acc) == Ordering::Less)),
+                Symbol::LeftArrowColon => return Ok(Array::scalar(items.next().unwrap().cmp(&acc) != Ordering::Greater)),
+                Symbol::RightArrow => return Ok(Array::scalar(items.next().unwrap().cmp(&acc) == Ordering::Greater)),
+                Symbol::RightArrowColon => return Ok(Array::scalar(items.next().unwrap().cmp(&acc) != Ordering::Less)),
+                Symbol::Equal => return Ok(Array::scalar(items.next().unwrap().eq(&acc))),
+                _ => return f.dyadic_call(items.next().unwrap().into(), acc.into())?.to_list(),
+            }
+        }
 
         // match general arithmetic operations
         match_symbol_general! {

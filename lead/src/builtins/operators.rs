@@ -306,6 +306,10 @@ pub(crate) fn repeat_until(l: Type, r: Type, a: Arena, s: Scope) -> Status<Funct
 
     if r.is_scalar() {
         let count = iter_ints!(unsafe { r.to_list_unchecked() }, |it| it.next().unwrap());
+        if count < 0 {
+            return err!(Domain);
+        }
+
         Ok(function!(99, [99, 99], true, true, move |mut a, b, o| {
             let mut f = f.clone();
             if let Some(mut b) = b {
@@ -328,6 +332,12 @@ pub(crate) fn repeat_until(l: Type, r: Type, a: Arena, s: Scope) -> Status<Funct
         }; a, s))
     } else if r.is_list() {
         let counts = iter_ints!(unsafe { r.to_list_unchecked() }, |it| it.collect::<Vec<i64>>());
+        for c in &counts {
+            if *c < 0 {
+                return err!(Domain);
+            }
+        }
+
         Ok(function!(99, [99, 99], true, true, move |a, b, o| {
             let mut f = f.clone();
             if let Some(b) = b {

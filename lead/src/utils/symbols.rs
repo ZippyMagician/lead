@@ -143,6 +143,7 @@ pub(crate) use for_1;
 pub(crate) use for_n;
 pub(crate) use for_n2;
 
+// FIXME: Currently there are some parts where you can't return `Type`
 macro_rules! maybe_apply {
     // Same as below but for monads
     ([scalar] $o:ident, $a:ident, $body:expr) => {

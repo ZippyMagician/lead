@@ -1,7 +1,7 @@
 #![allow(unused_variables)]
 
 use std::collections::{HashMap, HashSet};
-use std::hint::cold_path;
+use std::hint::{self, cold_path};
 use std::ops::*;
 use std::rc::Rc;
 
@@ -322,7 +322,7 @@ pub(super) fn reciprocal(a: List, o: &Opts) -> Status<List> {
                         })
                         .take(count)
                         .collect();
-                    Ok(List::String(Array::<u8>::new(rc, rank.len(), rank)))
+                    Ok(String(Array::<u8>::new(rc, rank.len(), rank)))
                 }
                 9..=64 => {
                     let mut rank: SmallVec<[usize; 2]> = b.rank().iter().skip(1).copied().collect();
@@ -342,7 +342,7 @@ pub(super) fn reciprocal(a: List, o: &Opts) -> Status<List> {
                         })
                         .take(count)
                         .collect();
-                    Ok(List::Integers(Array::new(rc, rank.len(), rank)))
+                    Ok(Integers(Array::new(rc, rank.len(), rank)))
                 }
                 _ => err!(Domain),
             }
@@ -458,20 +458,20 @@ pub(super) fn descend(a: List, o: &Opts) -> Status<List> {
                 let list = a.listc_unchecked();
                 Array::try_alloc_iter(a.rank(), list.iter().map(|&end| {
                     scalar::boxed(&o.a, Array::<u8>::range(if end < 97 { b'A' } else { b'a' }, end, true)?)
-                })).map(List::Boxes)
+                })).map(Boxes)
             }
         } else if a.get_type() == b'I' {
             unsafe {
                 let list = a.listi_unchecked();
                 Array::try_alloc_iter(a.rank(), list.iter().map(|&end| {
                     scalar::boxed(&o.a, Array::<i64>::range(rangei as u8 as i64, end, true, rangei)?)
-                })).map(List::Boxes)
+                })).map(Boxes)
             }
         } else {
             iter_ints!(a, |list| unsafe {
                 Array::try_alloc_iter(a.rank(), list.map(|end| {
                     scalar::boxed(&o.a, Array::<i64>::range(rangei as u8 as i64, end, true, rangei)?)
-                })).map(List::Boxes)
+                })).map(Boxes)
             })
         }
     })
@@ -499,7 +499,7 @@ pub(super) fn axes(a: List, b: List, o: &Opts) -> Status<List> {
 pub(super) fn rev(a: List, o: &Opts) -> Status<List> {
     maybe_apply!([within] o, a, {
         if a.is_scalar() {
-            std::hint::cold_path();
+            cold_path();
             return Ok(a);
         }
         let dims = a.dims();
@@ -566,14 +566,14 @@ pub(super) fn rot(a: List, b: List, o: &Opts) -> Status<List> {
 // exclamationm | ! | 0 | Factorial
 pub(super) fn factorial(a: List, o: &Opts) -> Status<List> {
     match a {
-        List::Integers(mut i) => {
+        Integers(mut i) => {
             for_0!(i; [n] = if *n < 0 { return err!(Value); } else if *n == 0 { 1 } else { (1..*n).product() });
-            Ok(List::Integers(i))
+            Ok(Integers(i))
         }
-        List::Doubles(d) => {
+        Doubles(d) => {
             let mut i = d.cast_i64().unwrap();
             for_0!(i; [n] = if *n < 0 { return err!(Value); } else if *n == 0 { 1 } else { (1..*n).product() });
-            Ok(List::Integers(i))
+            Ok(Integers(i))
         }
         a => {
             let rank = a.rank();
@@ -621,7 +621,7 @@ pub(super) fn binom(a: Type, b: Type, o: &Opts) -> Status<Type> {
                     let value = a.get(&key).ok_or(Error::Scope)?;
                     scalar::boxed_t(&o.a, value.clone())?
                 });
-                Ok(Type::List(List::Boxes(b)))
+                Ok(Type::List(Boxes(b)))
             }
             _ => err!(Domain),
         };
@@ -681,7 +681,7 @@ pub(crate) fn gradeup(a: List, o: &Opts) -> Status<List> {
 
         let l = a.ranked(a.dims() - 1)?;
         s.sort_by(|&i, &j| unsafe {
-            std::hint::assert_unchecked(i >= 0 && j >= 0);
+            hint::assert_unchecked(i >= 0 && j >= 0);
             l[i as usize].cmp(&l[j as usize])
         });
 
@@ -735,7 +735,7 @@ pub(crate) fn gradedown(a: List, o: &Opts) -> Status<List> {
 
         let l = a.ranked(a.dims() - 1)?;
         s.sort_by(|&i, &j| unsafe {
-            std::hint::assert_unchecked(i >= 0 && j >= 0);
+            hint::assert_unchecked(i >= 0 && j >= 0);
             l[j as usize].cmp(&l[i as usize])
         });
 
@@ -984,7 +984,7 @@ pub(super) fn group(a: List, b: List, o: &Opts) -> Status<List> {
                 construct[key as usize] = List::unranked(&o.a, ldims, &rank[..ldims], value)?;
             };
         }
-        build.push(List::Boxes(unsafe {
+        build.push(Boxes(unsafe {
             Array::try_alloc_iter(&[len], construct.into_iter().map(|n| scalar::boxed(&o.a, n)))?
         }));
     }
@@ -1105,20 +1105,20 @@ pub(super) fn range(a: List, o: &Opts) -> Status<List> {
                 let list = a.listc_unchecked();
                 Array::try_alloc_iter(a.rank(), list.iter().map(|&end| {
                     scalar::boxed(&o.a, Array::<u8>::range(if end < 97 { b'A' } else { b'a' }, end, false)?)
-                })).map(List::Boxes)
+                })).map(Boxes)
             }
         } else if a.get_type() == b'I' {
             unsafe {
                 let list = a.listi_unchecked();
                 Array::try_alloc_iter(a.rank(), list.iter().map(|&end| {
                     scalar::boxed(&o.a, Array::<i64>::range(r as u8 as i64, end, false, r)?)
-                })).map(List::Boxes)
+                })).map(Boxes)
             }
         } else {
             iter_ints!(a, |list| unsafe {
                 Array::try_alloc_iter(a.rank(), list.map(|end| {
                     scalar::boxed(&o.a, Array::<i64>::range(r as u8 as i64, end, false, r)?)
-                })).map(List::Boxes)
+                })).map(Boxes)
             })
         }
     })
@@ -1217,10 +1217,10 @@ pub(crate) fn concat(mut al: List, mut bl: List, o: &Opts) -> Status<List> {
     let box_b = boxit && bl.get_type() != b'X';
 
     if box_a {
-        al = List::Boxes(with_list!(al, |a| a.box_elems(&o.a)?));
+        al = Boxes(with_list!(al, |a| a.box_elems(&o.a)?));
     }
     if box_b {
-        bl = List::Boxes(with_list!(bl, |b| b.box_elems(&o.a)?));
+        bl = Boxes(with_list!(bl, |b| b.box_elems(&o.a)?));
     }
 
     // SAFETY: See above, if they are not the same, they are cast to boxes and
@@ -1237,7 +1237,7 @@ pub(crate) fn squish(a: List, o: &Opts) -> Status<List> {
         let lists = a.ranked(a.dims() - 1)?;
         unsafe {
             Array::try_alloc_iter(&[lists.len()], lists.into_iter().map(|n| scalar::boxed(&o.a, n)))
-                .map(List::Boxes)
+                .map(Boxes)
         }
     })
 }
@@ -1253,7 +1253,7 @@ pub(crate) fn membership(a: List, b: List, o: &Opts) -> Status<List> {
                 }
                 Ok(())
             })?;
-            return Ok(List::Booleans(Array::new(rc, 1, smallvec![len])));
+            return Ok(Booleans(Array::new(rc, 1, smallvec![len])));
         }
 
         let entries = a.ranked(a.dims() - 1)?;
@@ -1270,7 +1270,7 @@ pub(crate) fn membership(a: List, b: List, o: &Opts) -> Status<List> {
             }
             Ok(())
         })?;
-        Ok(List::Booleans(Array::new(rc, 1, smallvec![entries.len()])))
+        Ok(Booleans(Array::new(rc, 1, smallvec![entries.len()])))
     })
 }
 
@@ -1295,7 +1295,7 @@ pub(crate) fn mold(a: List, _: &Opts) -> Status<List> {
     for list in &lists {
         // FIXME: Maybe make this error?
         if list.get_type() != tag {
-            std::hint::cold_path();
+            cold_path();
             return Ok(a);
         }
 
@@ -1334,7 +1334,7 @@ pub(crate) fn table(a: List, b: List, o: &Opts) -> Status<List> {
     }
 
     if a.get_type() != b.get_type() {
-        return Ok(List::Boxes(Array::new(
+        return Ok(Boxes(Array::new(
             build_rc(2, |v| {
                 v.extend(&[scalar::boxed(&o.a, a)?, scalar::boxed(&o.a, b)?]);
                 Ok(())
@@ -1349,30 +1349,30 @@ pub(crate) fn table(a: List, b: List, o: &Opts) -> Status<List> {
         match a.get_type() {
             b'I' => {
                 maybe_apply!([within] o, a, b,
-                    manip::table(a.treat_as::<i64>(), b.treat_as::<_>()).map(List::Integers)
+                    manip::table(a.treat_as::<i64>(), b.treat_as::<_>()).map(Integers)
                 )
             }
             b'F' => {
                 maybe_apply!([within] o, a, b,
-                    manip::table(a.treat_as::<OrderedFloat<f64>>(), b.treat_as::<_>()).map(List::Doubles)
+                    manip::table(a.treat_as::<OrderedFloat<f64>>(), b.treat_as::<_>()).map(Doubles)
                 )
             }
             b'C' => {
                 maybe_apply!([within] o, a, b,
-                    manip::table(a.treat_as::<u8>(), b.treat_as::<_>()).map(List::String)
+                    manip::table(a.treat_as::<u8>(), b.treat_as::<_>()).map(String)
                 )
             }
             b'B' => {
                 maybe_apply!([within] o, a, b,
-                    manip::table(a.treat_as::<bool>(), b.treat_as::<_>()).map(List::Booleans)
+                    manip::table(a.treat_as::<bool>(), b.treat_as::<_>()).map(Booleans)
                 )
             }
             b'X' => {
                 maybe_apply!([within] o, a, b,
-                    manip::table(a.treat_as::<Boxed>(), b.treat_as::<_>()).map(List::Boxes)
+                    manip::table(a.treat_as::<Boxed>(), b.treat_as::<_>()).map(Boxes)
                 )
             }
-            _ => std::hint::unreachable_unchecked(),
+            _ => hint::unreachable_unchecked(),
         }
     }
 }
