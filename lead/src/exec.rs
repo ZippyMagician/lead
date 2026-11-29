@@ -263,7 +263,9 @@ impl Exec {
             let sc = self.scope.borrow_mut();
             let mut it = sc.internals.borrow_mut();
             it.write_internal(head, list.into())
-        } else if let Assignment::Destruct(names) = &acc && list.is_map() {
+        } else if let Assignment::Destruct(names) = &acc
+            && list.is_map()
+        {
             let mut sc = self.scope.borrow_mut();
             let map = unsafe { list.to_map_unchecked() };
 
@@ -286,7 +288,7 @@ impl Exec {
             if list.is_scalar() && names.len() > 1 {
                 return err!(
                     ValueS,
-                    format!("Cannot destructure '{list}' into {} values", names.len())
+                    format!("Cannot destructure:\n{list}\n:into {} values", names.len())
                 );
             }
 
@@ -300,7 +302,7 @@ impl Exec {
             if names.len() > *trail {
                 return err!(
                     ValueS,
-                    format!("Cannot destructure '{list}' into {} values", names.len())
+                    format!("Cannot destructure:\n{list}\n:into {} values", names.len())
                 );
             }
 
