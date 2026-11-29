@@ -23,18 +23,40 @@ impl Highlighter for LeadHighlighter {
 const RESET: &str = "\x1b[0m";
 const COMMENT: &str = "\x1b[90;3m";
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Tag {
+    Number,
+    Float,
+    String,
+    Literal,
+    Internal,
+    Symbol,
+    Operator,
+    Colon,
+    Dot,
+    Tag,
+    Ctrl,
+    Whitespace,
+    Comment,
+    EOF,
+}
+
+type Token = (Tag, usize, usize);
+
 #[inline]
-fn color(t: TokenTag) -> &'static str {
-    use TokenTag::*;
+fn color(t: Tag) -> &'static str {
+    use self::Tag::*;
     match t {
-        Number | Float => "\x1b[36m", // cyan
-        String => "\x1b[32m",         // green
-        Literal => "\x1b[1m",         // bold
-        Symbol => "\x1b[35m",         // magenta
-        Operator => "\x1b[31m",       // red
-        Colon | Dot => "\x1b[33m",    // yellow
-        OpenCurly | CloseCurly | OpenParen | CloseParen | OpenBracket | CloseBracket => "\x1b[34m", // blue
-        Newline | Tab | EOF => "",
+        Number | Float => "\x1b[36m",    // cyan
+        String => "\x1b[32m",            // green
+        Literal => "",                   // white
+        Internal => "\x1b[1m",           // bold
+        Symbol => "\x1b[35m",            // magenta
+        Operator => "\x1b[31m",          // red
+        Colon | Dot | Tag => "\x1b[33m", // yellow
+        Ctrl => "\x1b[34m",              // blue
+        Comment => COMMENT,              // italics
+        Whitespace | EOF => "",
     }
 }
 
@@ -50,31 +72,30 @@ fn draw(out: &mut String, code: &str, s: &str) {
 }
 
 // whitespace and comments
-fn not_rendered(out: &mut String, g: &str) {
+#[inline]
+fn not_rendered(out: &mut Vec<Token>, start: usize, g: &str) {
     match g.find("--") {
         Some(i) => {
-            out.push_str(&g[..i]);
-            draw(out, COMMENT, &g[i..]);
+            out.push((Tag::Whitespace, start, start + i));
+            out.push((Tag::Comment, start + i, start + g.len()));
         }
-        None => out.push_str(g),
+        None => out.push((Tag::Whitespace, start, start + g.len())),
     }
 }
 
-#[inline(always)]
-pub fn highlight(src: &str) -> String {
-    let mut lx = Lexer::new_hl(src);
-    _ = lx.tokenize();
-    let src = lx.input();
+#[inline]
+pub(crate) fn parse<'a>(src: &'a str, toks: &'a [(TokenTag, &'a str)]) -> Vec<Token> {
+    let mut tokens = Vec::with_capacity(2 * toks.len());
     let base = src.as_ptr() as usize;
     let b = src.as_bytes();
 
-    let mut out = String::new();
+    let mut i = 0;
     let mut pos = 0;
-    for &(mut tag, s) in lx.tokens() {
+    while i < toks.len() {
+        let (tag, s) = toks[i];
         if tag == TokenTag::EOF {
+            tokens.push((Tag::EOF, 0, 0));
             break;
-        } else if tag == TokenTag::OpenBracket || tag == TokenTag::CloseBracket {
-            tag = TokenTag::Symbol; // always render magenta
         }
         let mut start = s.as_ptr() as usize - base;
         let mut end = start + s.len();
@@ -85,10 +106,65 @@ pub fn highlight(src: &str) -> String {
                 end += 1;
             }
         }
-        not_rendered(&mut out, &src[pos..start]); // between
-        draw(&mut out, color(tag), &src[start..end]);
+
+        if pos != start {
+            not_rendered(&mut tokens, pos, &src[pos..start]);
+        }
+
+        let new_tag = match tag {
+            TokenTag::Number => Tag::Number,
+            TokenTag::Float => Tag::Float,
+            TokenTag::String => Tag::String,
+            TokenTag::Literal => Tag::Literal,
+            TokenTag::Symbol => Tag::Symbol,
+            TokenTag::Operator => Tag::Operator,
+            TokenTag::Tab | TokenTag::Newline => Tag::Whitespace,
+            TokenTag::OpenBracket if i < toks.len() - 2 => {
+                if toks[i + 1].0 == TokenTag::CloseBracket && toks[i + 2].0 == TokenTag::Literal {
+                    i += 2;
+                    let s = toks[i].1;
+                    end = s.as_ptr() as usize - base + s.len();
+                    Tag::Internal
+                } else if toks[i + 2].0 == TokenTag::CloseBracket {
+                    i += 2;
+                    let s = toks[i].1;
+                    end = s.as_ptr() as usize - base + s.len();
+                    Tag::Tag
+                } else {
+                    Tag::Symbol
+                }
+            }
+            TokenTag::CloseBracket => Tag::Symbol,
+            TokenTag::Colon => Tag::Colon,
+            TokenTag::Dot => Tag::Dot,
+            _ => Tag::Ctrl,
+        };
+
         pos = end;
+        tokens.push((new_tag, start, end));
+        i += 1;
     }
-    not_rendered(&mut out, &src[pos..]); // rest (invalid parts)
+
+    if pos != src.len() {
+        not_rendered(&mut tokens, pos, &src[pos..]);
+    }
+    tokens
+}
+
+#[inline(always)]
+pub fn highlight(src: &str) -> String {
+    let mut lx = Lexer::new_hl(src);
+    _ = lx.tokenize();
+    let src = lx.input();
+
+    let tokens = parse(src, lx.tokens());
+    let mut out = String::new();
+    for &(tag, start, end) in &tokens {
+        if tag == Tag::EOF {
+            break;
+        }
+
+        draw(&mut out, color(tag), &src[start..end]);
+    }
     out
 }

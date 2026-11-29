@@ -12,9 +12,6 @@ use std::ffi::{OsStr, OsString};
 use std::io::{self, IsTerminal, Read};
 use std::rc::Rc;
 
-#[cfg(not(feature = "readline"))]
-use std::io::Write;
-
 use lead_core::exec::Exec;
 use lead_core::lex::Lexer;
 use lead_core::parse::Parser;
@@ -179,6 +176,8 @@ fn main() -> Res {
 
     #[cfg(not(feature = "readline"))]
     {
+        use std::io::Write;
+
         let stdin = io::stdin();
         let mut stdout = io::stdout();
         let mut buf = String::with_capacity(100);
