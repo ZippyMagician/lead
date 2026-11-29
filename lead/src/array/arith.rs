@@ -222,8 +222,8 @@ macro_rules! create_op_generic {
 
 create_op_generic!(
     add,
-    |a, b| Ok(I(a.add(b))),
-    Ok(F(a.add(b))),
+    |a, b| a.add(b).map(I),
+    a.add(b).map(F),
     Ok(a + b),
     Ok(a + b),
     {
@@ -239,8 +239,8 @@ create_op_generic!(
 
 create_op_generic!(
     wrapping_add,
-    |a, b| Ok(I(a.wrapping_add(b))),
-    Ok(F(a.wrapping_add(b))),
+    |a, b| a.wrapping_add(b).map(I),
+    a.wrapping_add(b).map(F),
     Ok(a.wrapping_add(b)),
     Ok(a.wrapping_add(b)),
     {
@@ -253,8 +253,8 @@ create_op_generic!(
 
 create_op_generic!(
     sub,
-    |a, b| Ok(I(a.sub(b))),
-    Ok(F(a.sub(b))),
+    |a, b| a.sub(b).map(I),
+    a.sub(b).map(F),
     Ok(a - b),
     Ok(a - b),
     {
@@ -270,8 +270,8 @@ create_op_generic!(
 
 create_op_generic!(
     mul,
-    |a, b| Ok(I(a.mul(b))),
-    Ok(F(a.mul(b))),
+    |a, b| a.mul(b).map(I),
+    a.mul(b).map(F),
     Ok(a * b),
     Ok(a * b),
     {
@@ -318,8 +318,8 @@ create_op_generic!(
 
 create_op_generic!(
     div,
-    |a, b| Ok(I(a.div(b))),
-    Ok(F(a.div(b))),
+    |a, b| a.div(b).map(I),
+    a.div(b).map(F),
     {
         if b == 0 {
             std::hint::cold_path();
@@ -352,8 +352,8 @@ create_op_generic!(
 
 create_op_generic!(
     rem,
-    |a, b| Ok(I(a.rem(b))),
-    Ok(F(a.rem(b))),
+    |a, b| a.rem(b).map(I),
+    a.rem(b).map(F),
     {
         if b == 0 {
             std::hint::cold_path();
@@ -492,9 +492,9 @@ macro_rules! impl_self_ops {
 
     ($($t:ty, $tr:ty, $name:ident);*;) => {$(
         impl $tr for Array<$t> {
-            type Output = Array<$t>;
+            type Output = $crate::utils::error::Status<Array<$t>>;
             fn $name(mut self, mut rhs: Self) -> Self::Output {
-                scalar_op!(self, rhs, $name).unwrap()
+                scalar_op!(self, rhs, $name)
             }
         }
     )*};

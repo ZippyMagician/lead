@@ -35,6 +35,7 @@ pub(crate) enum Tag {
     Colon,
     Dot,
     Tag,
+    Rank,
     Ctrl,
     Whitespace,
     Comment,
@@ -47,15 +48,16 @@ type Token = (Tag, usize, usize);
 fn color(t: Tag) -> &'static str {
     use self::Tag::*;
     match t {
-        Number | Float => "\x1b[36m",    // cyan
-        String => "\x1b[32m",            // green
-        Literal => "",                   // white
-        Internal => "\x1b[1m",           // bold
-        Symbol => "\x1b[35m",            // magenta
-        Operator => "\x1b[31m",          // red
-        Colon | Dot | Tag => "\x1b[33m", // yellow
-        Ctrl => "\x1b[34m",              // blue
-        Comment => COMMENT,              // italics
+        Number | Float => "\x1b[36m", // cyan
+        String => "\x1b[32m",         // green
+        Literal => "",                // white
+        Internal => "\x1b[1m",        // bold
+        Symbol => "\x1b[35m",         // magenta
+        Operator => "\x1b[31m",       // red
+        Colon | Dot => "\x1b[33m",    // yellow
+        Tag | Rank => "\x1b[33m",     // yellow
+        Ctrl => "\x1b[34m",           // blue
+        Comment => COMMENT,           // italics
         Whitespace | EOF => "",
     }
 }
@@ -117,6 +119,22 @@ pub(crate) fn parse<'a>(src: &'a str, toks: &'a [(TokenTag, &'a str)]) -> Vec<To
             TokenTag::String => Tag::String,
             TokenTag::Literal => Tag::Literal,
             TokenTag::Symbol => Tag::Symbol,
+            TokenTag::Operator if s == "@" && i < toks.len() - 1 => {
+                let begin = i;
+                if matches!(toks[i + 1].0, TokenTag::Number | TokenTag::Float) {
+                    i += 1;
+                    let s = toks[i].1;
+                    end = s.as_ptr() as usize - base + s.len();
+                }
+                if i < toks.len() - 1 && matches!(toks[i + 1].0, TokenTag::Number | TokenTag::Float)
+                {
+                    i += 1;
+                    let s = toks[i].1;
+                    end = s.as_ptr() as usize - base + s.len();
+                }
+
+                if begin != i { Tag::Rank } else { Tag::Operator }
+            }
             TokenTag::Operator => Tag::Operator,
             TokenTag::Tab | TokenTag::Newline => Tag::Whitespace,
             TokenTag::OpenBracket if i < toks.len() - 2 => {

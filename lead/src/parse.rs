@@ -155,6 +155,28 @@ impl<'a> Parser<'a> {
                     .getfn(self.arena.clone(), self.scope.clone());
                 Ok(Node::Function(f))
             }
+            // separate first numbers for rank
+            Operator if t.1 == "@" => {
+                let mut v = vec![];
+                let mut floats = false;
+                for _ in 0..2 {
+                    if let Some(t) = self
+                        .tokens
+                        .next_if(|&(t, _)| *t == TokenTag::Number || *t == TokenTag::Float)
+                    {
+                        floats = floats || t.0 == TokenTag::Float;
+                        v.push(t);
+                    }
+                }
+
+                let o = operators::Operator::get_operator(t.1).unwrap();
+                if v.len() > 0 {
+                    Self::parse_nums(v, floats)
+                        .map(|t| Node::Two(Node::DyadicOp(o).into(), t.into()))
+                } else {
+                    Ok(Node::DyadicOp(o))
+                }
+            }
             Operator => {
                 let o = operators::Operator::get_operator(t.1).unwrap();
                 if o.is_monadic() { Ok(Node::MonadicOp(o)) } else { Ok(Node::DyadicOp(o)) }
@@ -194,7 +216,7 @@ impl<'a> Parser<'a> {
                     } else {
                         Ok(Node::Function(sym))
                     }
-                },
+                }
             }
         } else {
             Ok(Node::Function(sym))
@@ -329,6 +351,11 @@ impl<'a> Parser<'a> {
             }
         }
 
+        Self::parse_nums(tokens, floats)
+    }
+
+    #[inline]
+    fn parse_nums(tokens: Vec<&'a Token<'a>>, floats: bool) -> Status<Node<'a>> {
         if floats {
             if tokens.len() == 1 {
                 Ok(Node::Primitive(Array::scalar(parse_float(tokens[0].1)?)))
