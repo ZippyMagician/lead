@@ -78,7 +78,10 @@ fn draw(out: &mut String, code: &str, s: &str) {
 fn not_rendered(out: &mut Vec<Token>, start: usize, g: &str) {
     match g.find("--") {
         Some(i) => {
-            out.push((Tag::Whitespace, start, start + i));
+            if i > 0 {
+                out.push((Tag::Whitespace, start, start + i));
+            }
+
             out.push((Tag::Comment, start + i, start + g.len()));
         }
         None => out.push((Tag::Whitespace, start, start + g.len())),
@@ -96,7 +99,6 @@ pub(crate) fn parse<'a>(src: &'a str, toks: &'a [(TokenTag, &'a str)]) -> Vec<To
     while i < toks.len() {
         let (tag, s) = toks[i];
         if tag == TokenTag::EOF {
-            tokens.push((Tag::EOF, 0, 0));
             break;
         }
         let mut start = s.as_ptr() as usize - base;
@@ -166,6 +168,7 @@ pub(crate) fn parse<'a>(src: &'a str, toks: &'a [(TokenTag, &'a str)]) -> Vec<To
     if pos != src.len() {
         not_rendered(&mut tokens, pos, &src[pos..]);
     }
+    tokens.push((Tag::EOF, 0, 0));
     tokens
 }
 
