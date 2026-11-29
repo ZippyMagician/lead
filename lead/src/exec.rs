@@ -285,7 +285,7 @@ impl Exec {
             let list = list
                 .to_list()
                 .map_err(|_| Error::ValueS("Cannot destructure a non-list type.".into()))?;
-            if list.is_scalar() && names.len() > 1 {
+            if list.is_empty() || list.is_scalar() && names.len() > 1 {
                 return err!(
                     ValueS,
                     format!("Cannot destructure:\n{list}\n:into {} values", names.len())
