@@ -426,7 +426,7 @@ impl<'a> Parser<'a> {
     }
 
     fn consume_tag(&mut self, ident: TokenTag, tag: &'a str) -> Status<Node<'a>> {
-        if tag == "{" {
+        if ident == TokenTag::Symbol && tag == "{" {
             // block: [{] x + y
             self.consume_block(TokenTag::Newline)
         } else if ident == TokenTag::Colon {
