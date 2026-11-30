@@ -19,8 +19,8 @@ cargo install --path lead-cli --no-default-features
 
 For building the web assembly target, ensure you have `wasm-bindgen` installed and accessible on the path. Use
 ```
-RUSTFLAGS='--cfg=getrandom_backend="wasm_js"' cargo build --package lead-wasm --target=wasm32-unknown-unknown --release
-wasm-bindgen --out-dir ./docs/pkg ./target/wasm32-unknown-unknown/release/lead_wasm.wasm --target web
+RUSTFLAGS='--cfg=getrandom_backend="wasm_js"' cargo build --package lead-wasm --target=wasm32-unknown-unknown --profile release-wasm
+wasm-bindgen --out-dir ./docs/pkg ./target/wasm32-unknown-unknown/release-wasm/lead_wasm.wasm --target web
 ```
 to build the files into the `./docs` directory
 ### Syntax (tentative)

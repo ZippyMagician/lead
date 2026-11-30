@@ -4,9 +4,26 @@ members = ["lead", "lead-cli", "lead-wasm"]
 default-members = ["lead", "lead-cli"]
 exclude = ["vendor"]
 
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.debugging]
+inherits = "dev"
+debug = true
+
 [profile.release]
 lto = true
 codegen-units = 1
+panic = "abort"
+strip = true
+
+[profile.release-wasm]
+inherits = "release"
+opt-level = "s"
+strip = "debuginfo"
 
 [workspace.dependencies]
 #mimalloc = "0.1.52"
