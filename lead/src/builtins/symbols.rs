@@ -15,10 +15,12 @@ use crate::function::Opts;
 use crate::types::Type;
 use crate::types::list::{Array, INLINE_SIZE, List};
 use crate::types::scalar::{self, Boxed, Scalar};
-use crate::utils::error::{Error, Status, err};
-use crate::utils::function::*;
-use crate::utils::list::*;
-use crate::utils::symbols::*;
+
+use crate::utils;
+use utils::error::{Error, Status, err};
+use utils::function::*;
+use utils::list::*;
+use utils::symbols::*;
 
 use List::*;
 
@@ -83,6 +85,8 @@ pub enum Symbol {
     Hashtag,
     /// `#:`
     HashtagColon,
+    /// `#.`
+    HashtagDot,
     /// `{`
     LeftCurly,
     /// `}`
@@ -1517,7 +1521,8 @@ pub(crate) fn enc(a: List, b: List, o: &Opts) -> Status<List> {
         return Ok(b);
     }
 
-    maybe_apply!([within] o, a, b, {
+    // FIXME: Remove inner application
+    maybe_apply!(o.rd != [1, 0], &o.a, a, b, o.rd, {
         maybe_apply!(a.dims() == 1, &o.a, a, 1, {
             let digits: Vec<(usize, _)> = iter_floats!(a, |it| it.enumerate().rev().collect());
             let mut c = vec![OrderedFloat::zero(); digits.len()];
@@ -1544,6 +1549,112 @@ pub(crate) fn enc(a: List, b: List, o: &Opts) -> Status<List> {
             rank.extend_from_slice(b.rank());
             Ok(Doubles(Array::new(rc, rank.len(), rank)))
         })
+    })
+}
+
+// hashtagdotm | #. | 1 | Decode Binary
+pub(crate) fn decbin(a: List, o: &Opts) -> Status<List> {
+    if a.is_empty() || o.rm == 0 {
+        cold_path();
+        return Ok(a);
+    }
+
+    let runs = a.ranked(1)?;
+    let rc = build_rc(runs.len(), |v| {
+        for digits in runs {
+            v.push(iter_ints!(digits, |it| it.fold(0, |acc, d| acc * 2 + d)));
+        }
+        Ok(())
+    })?;
+
+    let mut rank = SmallVec::from_slice(&a.rank()[1..]);
+    if rank.is_empty() {
+        rank.push(1);
+    }
+    Ok(Integers(Array::new(rc, rank.len(), rank)))
+}
+
+// FIXME: This can be far more optimized
+// hashtagdotd | #. | 1, 1 | Decode
+pub(crate) fn decode(mut a: List, mut b: List, o: &Opts) -> Status<List> {
+    if a.is_empty() || b.is_empty() {
+        cold_path();
+        return Ok(b);
+    }
+
+    // most cases, both are 64 bit int/float, so this is very cheap
+    // as long as repeated calls are avoided, which is normal for an
+    // array language anyways
+    if a.get_type() == b'F' && b.get_type() != b'F' {
+        b = b.to_cast(b'F')?;
+    } else if b.get_type() == b'F' && a.get_type() != b'F' {
+        a = a.to_cast(b'F')?;
+    } else if a.get_type() != b'F' {
+        if a.get_type() != b'I' {
+            a = a.to_cast(b'I')?;
+        }
+        if b.get_type() != b'F' {
+            b = b.to_cast(b'I')?;
+        }
+    }
+
+    let single = a.rank()[0] == 1;
+
+    maybe_apply!(o.rd != [1, 1], &o.a, a, b, o.rd, unsafe {
+        let runs = a.ranked(1)?;
+        let nums = b.ranked(1)?;
+        if !utils::compatible(runs.len(), nums.len()) {
+            return err!(Domain);
+        }
+        let count = usize::max(runs.len(), nums.len());
+        let mut rank = SmallVec::from_slice(&a.rank()[1..]);
+        if rank.is_empty() {
+            rank.push(1);
+        }
+        if a.get_type() == b'F' {
+            let rc = build_rc(runs.len() * nums.len(), |v| {
+                let it = nums.iter().cycle().take(count).zip(runs.iter().cycle().take(count));
+                if single {
+                    for (digits, radices) in it {
+                        let radix = radices.listf_unchecked()[0];
+                        let digits = digits.listf_unchecked();
+                        v.push(digits.iter().fold(OrderedFloat::zero(), |acc, &d| acc * radix + d));
+                    }
+                } else {
+                    for (digits, radices) in it {
+                        let radices = radices.listf_unchecked();
+                        let digits = digits.listf_unchecked();
+                        v.push(
+                            radices
+                                .iter()
+                                .zip(digits)
+                                .fold(OrderedFloat::zero(), |acc, (&r, &d)| acc * r + d),
+                        )
+                    }
+                }
+                Ok(())
+            })?;
+            Ok(Doubles(Array::new(rc, rank.len(), rank)))
+        } else {
+            let rc = build_rc(runs.len() * nums.len(), |v| {
+                let it = nums.iter().cycle().take(count).zip(runs.iter().cycle().take(count));
+                if single {
+                    for (digits, radices) in it {
+                        let radix = radices.listi_unchecked()[0];
+                        let digits = digits.listi_unchecked();
+                        v.push(digits.iter().fold(0, |acc, &d| acc * radix + d));
+                    }
+                } else {
+                    for (digits, radices) in it {
+                        let radices = radices.listi_unchecked();
+                        let digits = digits.listi_unchecked();
+                        v.push(radices.iter().zip(digits).fold(0, |acc, (r, d)| acc * r + d))
+                    }
+                }
+                Ok(())
+            })?;
+            Ok(Integers(Array::new(rc, rank.len(), rank)))
+        }
     })
 }
 

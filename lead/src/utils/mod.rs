@@ -40,6 +40,13 @@ pub fn maybe_utf8(v: Type) -> Status<String> {
     }
 }
 
+// NOTE: I'm pretty sure there's nowhere to replace with this in the codebase
+//   - 11/30/26
+#[inline]
+pub fn compatible(a: usize, b: usize) -> bool {
+    a >= b && a % b == 0 || a < b && b % a == 0
+}
+
 #[inline]
 pub fn is_instant(node: &Node<'_>, scope: &Scope) -> bool {
     use Node::*;
