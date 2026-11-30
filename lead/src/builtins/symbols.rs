@@ -1579,7 +1579,7 @@ pub(crate) fn decbin(a: List, o: &Opts) -> Status<List> {
                 });
                 Ok(())
             })?
-        }
+        },
         b'X' => return err!(Domain),
         _ => unreachable!(),
     };
@@ -1616,56 +1616,48 @@ pub(crate) fn decode(mut a: List, mut b: List, o: &Opts) -> Status<List> {
 
     let single = a.rank()[0] == 1;
 
-    maybe_apply!(o.rd == [1, 1], &o.a, a, b, o.rd, unsafe {
-        let runs = a.ranked(1)?;
-        let nums = b.ranked(1)?;
-        if !utils::compatible(runs.len(), nums.len()) {
-            return err!(Domain);
-        }
-        let count = usize::max(runs.len(), nums.len());
+    maybe_apply!(o.rd == [1, 1], &o.a, a, b, o.rd, {
         let mut rank = SmallVec::from_slice(&a.rank()[1..]);
         if rank.is_empty() {
             rank.push(1);
         }
+
+        let size = usize::max(a.len() / a.rank()[0], b.len() / b.rank()[0]);
         if a.get_type() == b'F' {
-            let rc = build_rc(runs.len() * nums.len(), |v| {
-                let it = nums.iter().cycle().take(count).zip(runs.iter().cycle().take(count));
+            let a = unsafe { a.arrayf_unchecked() };
+            let b = unsafe { b.arrayf_unchecked() };
+            let rc = build_rc(size, |v| {
                 if single {
-                    for (digits, radices) in it {
-                        let radix = radices.listf_unchecked()[0];
-                        let digits = digits.listf_unchecked();
+                    for_n2!(1, b, 1, a; [(digits, _r1), (radices, _r2)] {
+                        let radix = radices[0];
                         v.push(digits.iter().fold(OrderedFloat::zero(), |acc, &d| acc * radix + d));
-                    }
+                    });
                 } else {
-                    for (digits, radices) in it {
-                        let radices = radices.listf_unchecked();
-                        let digits = digits.listf_unchecked();
+                    for_n2!(1, b, 1, a; [(digits, _r1), (radices, _r2)] {
                         v.push(
                             radices
                                 .iter()
                                 .zip(digits)
                                 .fold(OrderedFloat::zero(), |acc, (&r, &d)| acc * r + d),
                         )
-                    }
+                    });
                 }
                 Ok(())
             })?;
             Ok(Doubles(Array::new(rc, rank.len(), rank)))
         } else {
-            let rc = build_rc(runs.len() * nums.len(), |v| {
-                let it = nums.iter().cycle().take(count).zip(runs.iter().cycle().take(count));
+            let a = unsafe { a.arrayi_unchecked() };
+            let b = unsafe { b.arrayi_unchecked() };
+            let rc = build_rc(size, |v| {
                 if single {
-                    for (digits, radices) in it {
-                        let radix = radices.listi_unchecked()[0];
-                        let digits = digits.listi_unchecked();
+                    for_n2!(1, b, 1, a; [(digits, _r1), (radices, _r2)] {
+                        let radix = radices[0];
                         v.push(digits.iter().fold(0, |acc, &d| acc * radix + d));
-                    }
+                    });
                 } else {
-                    for (digits, radices) in it {
-                        let radices = radices.listi_unchecked();
-                        let digits = digits.listi_unchecked();
+                    for_n2!(1, b, 1, a; [(digits, _r1), (radices, _r2)] {
                         v.push(radices.iter().zip(digits).fold(0, |acc, (r, d)| acc * r + d))
-                    }
+                    });
                 }
                 Ok(())
             })?;

@@ -111,7 +111,7 @@ macro_rules! for_n2 {
                     };
                 }
             } else if tail_a % tail_b == 0 {
-                let mut bucket = $b.list().chunks(size_b).cycle();
+                let mut bucket = $b.list().chunks_exact(size_b).cycle();
                 let $lr = &$a.rank()[0..$n1];
                 let $rr = &$b.rank()[0..$n2];
                 for i in 0..tail_a {
@@ -122,7 +122,7 @@ macro_rules! for_n2 {
                     };
                 }
             } else if tail_b % tail_a == 0 {
-                let mut bucket = $a.list().chunks(size_a).cycle();
+                let mut bucket = $a.list().chunks_exact(size_a).cycle();
                 let $lr = &$a.rank()[0..$n1];
                 let $rr = &$b.rank()[0..$n2];
                 for i in 0..tail_b {
