@@ -34,6 +34,7 @@ macro_rules! for_1 {
 
             let lists = $a.list();
             let size = $a.rank()[0];
+            #[allow(unused_unsafe)]
             unsafe { ::std::hint::assert_unchecked(lists.len() % size == 0) };
             for i in 0..lists.len() / size {
                 let $v = &lists[i * size..i * size + size];

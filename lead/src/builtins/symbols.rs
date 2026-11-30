@@ -1559,15 +1559,31 @@ pub(crate) fn decbin(a: List, o: &Opts) -> Status<List> {
         return Ok(a);
     }
 
-    let runs = a.ranked(1)?;
-    let rc = build_rc(runs.len(), |v| {
-        for digits in runs {
-            v.push(iter_ints!(digits, |it| it.fold(0, |acc, d| acc * 2 + d)));
-        }
-        Ok(())
-    })?;
-
     let mut rank = SmallVec::from_slice(&a.rank()[1..]);
+    let size = a.len() / a.rank()[0];
+    let rc = match a.get_type() {
+        b'I' | b'F' => unsafe {
+            let runs = a.to_cast(b'I').unwrap().arrayi_unchecked();
+            build_rc(runs.len(), |v| {
+                for_1!(runs; [digits, _r] {
+                    v.push(digits.iter().fold(0i64, |acc, &d| acc * 2 + d));
+                });
+                Ok(())
+            })?
+        },
+        b'B' | b'C' => unsafe {
+            let runs = a.to_cast(b'B').unwrap().arrayb_unchecked();
+            build_rc(size, |v| {
+                for_1!(runs; [digits, _r] {
+                    v.push(digits.iter().fold(0i64, |acc, &d| acc * 2 + d as u8 as i64));
+                });
+                Ok(())
+            })?
+        }
+        b'X' => return err!(Domain),
+        _ => unreachable!(),
+    };
+
     if rank.is_empty() {
         rank.push(1);
     }
@@ -1600,7 +1616,7 @@ pub(crate) fn decode(mut a: List, mut b: List, o: &Opts) -> Status<List> {
 
     let single = a.rank()[0] == 1;
 
-    maybe_apply!(o.rd != [1, 1], &o.a, a, b, o.rd, unsafe {
+    maybe_apply!(o.rd == [1, 1], &o.a, a, b, o.rd, unsafe {
         let runs = a.ranked(1)?;
         let nums = b.ranked(1)?;
         if !utils::compatible(runs.len(), nums.len()) {

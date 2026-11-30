@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use crate::types::list::{Array, List};
+use crate::types::list::{Array, List, Scalars};
 use crate::types::scalar::{self, Boxed, Scalar};
 use crate::utils::Arena;
 use crate::utils::error::{Status, err};
@@ -184,12 +184,13 @@ impl Castable for Array<bool> {
         Ok(Array::new(rc, self.ds, self.rk))
     }
 
-    // This could be in place conditionally but seriously, when are you ever going to be casting a
-    // list of booleans to a list of characters
     #[inline]
     fn cast_char(self) -> Status<Array<u8>> {
-        let rc: Rc<[u8]> = self.list().iter().map(|n| n.to_char().unwrap()).collect();
-        Ok(Array::new(rc, self.ds, self.rk))
+        Ok(Array {
+            dt: unsafe { std::mem::transmute::<Scalars<bool>, Scalars<u8>>(self.dt) },
+            ds: self.ds,
+            rk: self.rk,
+        })
     }
 }
 
@@ -213,9 +214,22 @@ impl Castable for Array<u8> {
     }
 
     #[inline]
-    fn cast_bool(self) -> Status<Array<bool>> {
-        let rc: Rc<[bool]> = self.list().iter().map(|n| n.to_bool().unwrap()).collect();
-        Ok(Array::new(rc, self.ds, self.rk))
+    #[allow(unnecessary_transmutes)]
+    fn cast_bool(mut self) -> Status<Array<bool>> {
+        if Rc::get_mut(&mut self.dt.v).is_none() {
+            let rc: Rc<[bool]> = self.list().iter().map(|n| n.to_bool().unwrap()).collect();
+            Ok(Array::new(rc, self.ds, self.rk))
+        } else {
+            let vals = Rc::get_mut(&mut self.dt.v).unwrap();
+            // SAFETY: see above
+            unsafe {
+                let nums: &mut [bool] = std::mem::transmute(vals);
+                for i in 0..nums.len() {
+                    nums[i] = std::mem::transmute::<bool, u8>(nums[i]).to_bool().unwrap();
+                }
+                Ok(Array::new(std::mem::transmute::<_, Rc<[bool]>>(self.dt.v), self.ds, self.rk))
+            }
+        }
     }
 }
 
