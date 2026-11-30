@@ -326,7 +326,7 @@ impl List {
     // NOTE: This is only used once, in `>` monad.
     #[inline(always)]
     pub fn nth(&mut self, i: usize) -> List {
-        unsafe { self.sliced(i, i + 1, &[1]) }
+        self.sliced(i, i + 1, &[1])
     }
 
     // Unranks generic amount of Lists based on some data
@@ -455,7 +455,7 @@ impl List {
         if dims == 0 {
             let mut v = Vec::with_capacity(self.len());
             for i in 0..self.len() {
-                v.push(unsafe { self.sliced(i, i + 1, &[1]) });
+                v.push(self.sliced(i, i + 1, &[1]));
             }
             Ok(v)
         } else if dims >= self.dims() {
@@ -467,7 +467,7 @@ impl List {
             let size = self.len() / ct;
             let mut v = Vec::with_capacity(size);
             for i in 0..size {
-                v.push(unsafe { self.sliced(i * ct, i * ct + ct, &self.rank()[0..dims]) });
+                v.push(self.sliced(i * ct, i * ct + ct, &self.rank()[0..dims]));
             }
             return Ok(v);
         }
@@ -475,15 +475,14 @@ impl List {
 
     // Generic version of `Array::<T>::sliced`
     #[inline(always)]
-    pub(crate) unsafe fn sliced(&self, start: usize, end: usize, r: &[usize]) -> Self {
-        let hdr: &Repr = unsafe { std::mem::transmute(self) };
-        let mut l = self.clone();
-        let n: &mut Repr = unsafe { std::mem::transmute(&mut l) };
-        n.ds = r.len();
-        n.rk = SmallVec::from_slice(r);
-        n.s = hdr.s + start; // if we are taking from an already sliced value
-        n.e = hdr.s + end;
-        l
+    pub(crate) fn sliced(&self, start: usize, end: usize, r: &[usize]) -> Self {
+        match self {
+            List::Integers(i) => List::Integers(i.sliced(start, end, r)),
+            List::Doubles(d) => List::Doubles(d.sliced(start, end, r)),
+            List::String(c) => List::String(c.sliced(start, end, r)),
+            List::Booleans(b) => List::Booleans(b.sliced(start, end, r)),
+            List::Boxes(x) => List::Boxes(x.sliced(start, end, r)),
+        }
     }
 }
 
@@ -609,7 +608,9 @@ impl<T: Scalar> Array<T> {
     }
 
     #[inline(always)]
-    pub(crate) unsafe fn sliced(&self, start: usize, end: usize, r: &[usize]) -> Self {
+    pub(crate) fn sliced(&self, start: usize, end: usize, r: &[usize]) -> Self {
+        debug_assert!(start <= end);
+        debug_assert!(end <= self.len());
         Self { dt: self.dt.sliced(start, end), ds: r.len(), rk: SmallVec::from_slice(r) }
     }
 
@@ -657,7 +658,7 @@ impl<T: Scalar> Array<T> {
         if dims == 0 {
             let mut v = Vec::with_capacity(self.len());
             for i in 0..self.len() {
-                v.push(unsafe { self.sliced(i, i + 1, &[1]) });
+                v.push(self.sliced(i, i + 1, &[1]));
             }
             Ok(v)
         } else if dims >= self.dims() {
@@ -669,7 +670,7 @@ impl<T: Scalar> Array<T> {
             let size = self.len() / ct;
             let mut v = Vec::with_capacity(size);
             for i in 0..size {
-                v.push(unsafe { self.sliced(i * ct, i * ct + ct, &self.rank()[0..dims]) });
+                v.push(self.sliced(i * ct, i * ct + ct, &self.rank()[0..dims]));
             }
             return Ok(v);
         }

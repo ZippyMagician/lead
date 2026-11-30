@@ -1159,7 +1159,7 @@ pub(super) fn index(a: List, b: List, o: &Opts) -> Status<List> {
             if i >= unsafe { *a.rank().last().unwrap_unchecked() } {
                 return err!(Domain);
             }
-            let values = unsafe { a.sliced(i * r, i * r + r, &rank) };
+            let values = a.sliced(i * r, i * r + r, &rank);
             Ok(values)
         } else {
             let list = unsafe { index.listx_unchecked()[0].unbox() }.as_list()?;
@@ -1183,9 +1183,9 @@ pub(super) fn index(a: List, b: List, o: &Opts) -> Status<List> {
             let rank = &rank[0..a.dims() - index.len()];
             let ct: usize = rank.iter().product();
             if ct == 0 {
-                Ok(unsafe { a.sliced(i, i + 1, &[1]) })
+                Ok(a.sliced(i, i + 1, &[1]))
             } else {
-                let values = unsafe { a.sliced(i, i + ct, &rank) };
+                let values = a.sliced(i, i + ct, &rank);
                 Ok(values)
             }
         }

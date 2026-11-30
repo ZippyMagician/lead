@@ -124,8 +124,8 @@ pub fn reduce(f: &Function, a: Type, o: &Opts) -> Status<Type> {
                 (b'B', Symbol::Pipe) => return Ok(reduce_op_bools(a, |a, b| a || b, |n| n)),
                 (_, Symbol::Pipe) => return reduce_op!(a, arith::rem),
                 (_, Symbol::Comma) => return f.monadic_call(Type::List(a))?.to_list(),
-                (_, Symbol::LeftBracket) => return unsafe { Ok(a.sliced(0, 1, &[1])) },
-                (_, Symbol::RightBracket) => return unsafe { Ok(a.sliced(a.len() - 1, a.len(), &[1])) },
+                (_, Symbol::LeftBracket) => return Ok(a.sliced(0, 1, &[1])),
+                (_, Symbol::RightBracket) => return Ok(a.sliced(a.len() - 1, a.len(), &[1])),
                 _ => {}
             }
         }
@@ -134,7 +134,7 @@ pub fn reduce(f: &Function, a: Type, o: &Opts) -> Status<Type> {
             let rank = &a.rank()[0..a.dims() - 1];
             let trailing = a.rank()[a.dims() - 1];
             let size = a.len() / trailing;
-            return Ok(unsafe { a.sliced(size * (trailing - 1), size * trailing, rank) });
+            return Ok(a.sliced(size * (trailing - 1), size * trailing, rank));
         }
 
         let tag = a.get_type();
@@ -285,7 +285,7 @@ pub fn reduce_groups(f: &Function, a: Type, b: Type, o: &Opts) -> Status<Type> {
         let mut cells = Vec::with_capacity(1 + (b.rank()[dims - 1] - window) / jump);
         let mut j = 0;
         while j <= b.rank()[dims - 1] - window {
-            let slice = unsafe { b.sliced(j * offset, (j + window) * offset, &rank) };
+            let slice = b.sliced(j * offset, (j + window) * offset, &rank);
             cells.push(unsafe { reduce(&f, Type::List(slice), o)?.to_list_unchecked() });
             j += jump;
         }

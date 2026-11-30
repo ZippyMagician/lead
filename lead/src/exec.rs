@@ -315,9 +315,9 @@ impl Exec {
                         continue;
                     }
                     let l = if j == names.len() - 1 {
-                        unsafe { list.sliced(i, list.len(), &[list.len() - j]) }
+                        list.sliced(i, list.len(), &[list.len() - j])
                     } else {
-                        unsafe { list.sliced(i, i + 1, &[1]) }
+                        list.sliced(i, i + 1, &[1])
                     };
                     sc.set_instant(name, l);
                     i += 1;
@@ -336,12 +336,12 @@ impl Exec {
                     if lead - j > 1 {
                         s.push(lead - j);
                     }
-                    let rest = unsafe { list.sliced(i, list.len(), &s) };
+                    let rest = list.sliced(i, list.len(), &s);
                     sc.set_instant(name, rest);
                     break;
                 }
 
-                let slice = unsafe { list.sliced(i, i * lead + lead, leading) };
+                let slice = list.sliced(i, i * lead + lead, leading);
                 sc.set_instant(name, slice);
                 i += lead;
             }
