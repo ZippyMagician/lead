@@ -30,11 +30,15 @@ jobs:
       run: |
         V=$(awk '/^name = "wasm-bindgen"$/ {getline; gsub(/[" ]/,"",$3); print $3; exit}' Cargo.lock)
         echo "version=$V" >> "$GITHUB_OUTPUT"
-    - name: cargo-install wasm-bindgen-cli
+    - name: Install wasm-bindgen-cli
       uses: baptiste0928/cargo-install@v3.5.0
       with:
         crate: wasm-bindgen-cli
         version: "=${{ steps.wb.outputs.version }}"
+    - name: Install wasm-opt
+      run: |
+        npm i -g binaryen
+        wasm-opt --version
     - name: cargo-install wasm-opt
       uses: baptiste0928/cargo-install@v3.5.0
       with:
