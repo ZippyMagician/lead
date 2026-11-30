@@ -125,6 +125,7 @@ define_syms! {
     CommaColon      => (b",:", 99, true, false, symbols::squish; [99, 99], true, false, symbols::membership);
     Semicolon       => (b";", 1, false, false, symbols::mold; [99, 99], false, false, symbols::table);
     Hashtag         => (b"#", 99, true, true, symbols::tally; [99, 1], true, false, symbols::replicate);
+    HashtagColon    => (b"#:", 0, true, false, symbols::encbin; [1, 0], true, false, symbols::enc);
     LeftCurly       => (b"{", 0, true, false, symbols::inc; [1, 99], true, false, symbols::take);
     RightCurly      => (b"}", 0, true, false, symbols::dec; [99, 99], false, false, symbols::drop);
 }

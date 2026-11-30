@@ -81,6 +81,8 @@ pub enum Symbol {
     Semicolon,
     /// `#`
     Hashtag,
+    /// `#:`
+    HashtagColon,
     /// `{`
     LeftCurly,
     /// `}`
@@ -1447,6 +1449,100 @@ pub(crate) fn replicate(a: List, b: List, o: &Opts) -> Status<List> {
             let mut r = SmallVec::from(&a.rank()[..a.dims() - 1]);
             r.push(total);
             Ok(List::from(Array::new(v, r.len(), r)))
+        })
+    })
+}
+
+// hashtagcolonm | #: | 0 | Encode Binary
+pub(crate) fn encbin(a: List, _: &Opts) -> Status<List> {
+    let max = unsafe {
+        match a.get_type() {
+            b'I' => {
+                u64::BITS
+                    - a.listi_unchecked().iter().fold(0u64, |a, &x| a | x as u64).leading_zeros()
+            }
+            b'F' => {
+                u64::BITS
+                    - a.listf_unchecked()
+                        .iter()
+                        .fold(0u64, |a, &x| a | x.into_inner() as u64)
+                        .leading_zeros()
+            }
+            b'C' => {
+                u8::BITS - a.listc_unchecked().iter().fold(0u8, |a, &x| a | x as u8).leading_zeros()
+            }
+            b'B' => 1,
+            b'X' => return err!(Domain),
+            _ => unreachable!(),
+        }
+    };
+
+    let rc = build_rc(max as usize * a.len(), |v| unsafe {
+        match a.get_type() {
+            b'I' => {
+                let nums = a.listi_unchecked();
+                for &n in nums {
+                    v.extend_iter((0..max).rev().map(|i| (n >> i) & 1 == 1));
+                }
+            }
+            b'F' => {
+                let nums = a.listf_unchecked();
+                for &n in nums {
+                    v.extend_iter((0..max).rev().map(|i| (n.into_inner() as u64 >> i) & 1 == 1));
+                }
+            }
+            b'C' => {
+                let nums = a.listc_unchecked();
+                for &n in nums {
+                    v.extend_iter((0..max).rev().map(|i| (n >> i) & 1 == 1));
+                }
+            }
+            b'B' => {
+                v.extend(a.listb_unchecked());
+            }
+            _ => unreachable!(),
+        }
+        Ok(())
+    })?;
+
+    let mut rank = smallvec![max as usize];
+    rank.extend_from_slice(a.rank());
+    Ok(Booleans(Array::<bool>::new(rc, rank.len(), rank)))
+}
+
+// hashtagcolond | #: | 1, 0 | Encode
+pub(crate) fn enc(a: List, b: List, o: &Opts) -> Status<List> {
+    if a.is_empty() || b.is_empty() {
+        cold_path();
+        return Ok(b);
+    }
+
+    maybe_apply!([within] o, a, b, {
+        maybe_apply!(a.dims() == 1, &o.a, a, 1, {
+            let digits: Vec<(usize, _)> = iter_floats!(a, |it| it.enumerate().rev().collect());
+            let mut c = vec![OrderedFloat::zero(); digits.len()];
+            let rc = build_rc(digits.len() * b.len(), |v| {
+                iter_floats!(b, |it| for mut n in it {
+                    // From J's antibase
+                    for &(i, radix) in &digits {
+                        let (d, nxt) = if radix == OrderedFloat::zero() {
+                            (n, OrderedFloat::zero())
+                        } else {
+                            let d = n - radix * (n / radix).floor();
+                            (d, (n - d) / radix)
+                        };
+                        c[i] = d;
+                        n = nxt;
+                    }
+                    v.extend(&c);
+                    c.clear();
+                });
+                Ok(())
+            })?;
+
+            let mut rank = smallvec![digits.len()];
+            rank.extend_from_slice(b.rank());
+            Ok(Doubles(Array::new(rc, rank.len(), rank)))
         })
     })
 }

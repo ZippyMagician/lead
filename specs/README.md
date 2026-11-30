@@ -236,6 +236,7 @@ Partial trains, of course, support constants within them too.
 | ```,:``` |   Squish   |  99  |   Membership | 99 99 |       |
 |  ```;``` |    Mold    |   1  |     Table    | 99 99 |Uses scalar fill char|
 |  ```#``` |   Tally    |  99  |    Replicate | 99 1  |Also tallies maps|
+| ```#:``` | Encode 2   |   0  |    Encode    |  1 0  |Monad yields boolean mask|
 |  ```{``` |    Inc     |   0  |      Take    |  1 99 |Uses scalar fill char for out of bounds|
 |  ```}``` |    Dec     |   0  |      Drop    |  1 99 |Drops from leading axis descending, negative starts from back|
 
