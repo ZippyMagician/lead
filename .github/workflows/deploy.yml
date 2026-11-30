@@ -39,10 +39,6 @@ jobs:
       run: |
         npm i -g binaryen
         wasm-opt --version
-    - name: cargo-install wasm-opt
-      uses: baptiste0928/cargo-install@v3.5.0
-      with:
-        crate: wasm-opt
     - name: Build WASM
       run: |
         RUSTFLAGS='--cfg=getrandom_backend="wasm_js"' cargo build --package lead-wasm --target=wasm32-unknown-unknown --profile release-wasm
