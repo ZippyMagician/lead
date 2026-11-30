@@ -140,8 +140,8 @@ pub(crate) fn parse<'a>(src: &'a str, toks: &'a [(TokenTag, &'a str)]) -> Vec<To
             TokenTag::Operator => Tag::Operator,
             TokenTag::Tab | TokenTag::Newline => Tag::Whitespace,
             TokenTag::OpenBracket if i < toks.len() - 2 => {
-                if toks[i + 1].0 == TokenTag::CloseBracket && toks[i + 2].0 == TokenTag::Literal {
-                    i += 2;
+                if toks[i + 1].0 == TokenTag::CloseBracket {
+                    i += if toks[i + 2].0 == TokenTag::Literal { 2 } else { 1 };
                     let s = toks[i].1;
                     end = s.as_ptr() as usize - base + s.len();
                     Tag::Internal
