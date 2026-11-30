@@ -1,7 +1,6 @@
 # Build artifacts
 /target
 /build
-Cargo.lock
 
 *.vim
 history.txt
