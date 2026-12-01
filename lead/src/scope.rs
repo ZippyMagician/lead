@@ -285,9 +285,8 @@ impl Internals {
 
                 let name = format!("{a}");
                 let args = match b.to_list()? {
-                    s @ List::String(_) => vec![crate::types::scalar::boxed(arena, s)?],
                     List::Boxes(b) => b.list().to_vec(),
-                    _ => return err!(Domain),
+                    list => vec![crate::types::scalar::boxed(arena, list)?],
                 };
 
                 let args = ExternTypes::from_strings(args)?;

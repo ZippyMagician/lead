@@ -140,7 +140,7 @@ fn unraw(ret: &ExternTypes, repr: &[u8]) -> Status<OwnedArg> {
         C_STR => {
             let p = value!(usize, *const c_char);
             OwnedArg::Str(unsafe { CStr::from_ptr(p).to_owned() }, p as *const u8)
-        },
+        }
         C_VOID => OwnedArg::Void,
     })
 }

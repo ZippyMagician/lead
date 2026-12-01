@@ -39,8 +39,15 @@ pub(crate) enum ExternTypes {
 
 // TODO: Rest
 pub(crate) enum OwnedArg {
+    I8(i8),
+    I16(i16),
     I32(i32),
     I64(i64),
+    U8(u8),
+    U16(u16),
+    U32(u32),
+    U64(u64),
+    F32(f32),
     F64(f64),
     Bool(bool),
     Char(u8),
@@ -135,7 +142,8 @@ impl ExternTypes {
             return err!(Internal, "TODO: Support pointers");
         }
 
-        let (sign, input) = match input.strip_prefix("unsigned").or_else(|| input.strip_prefix("u")) {
+        let (sign, input) = match input.strip_prefix("unsigned").or_else(|| input.strip_prefix("u"))
+        {
             Some(scalar) => (false, scalar),
             None => (true, input),
         };
@@ -173,14 +181,22 @@ impl ExternTypes {
     #[inline]
     fn parse_type(&self, t: &LeadType) -> Status<OwnedArg> {
         use ExternTypes::*;
+        let l = t.as_list()?;
         match self {
-            C_INT32 => Ok(OwnedArg::I32(as_i64(t.as_list()?)?.try_into()?)),
-            C_INT64 => as_i64(t.as_list()?).map(OwnedArg::I64),
-            C_DOUBLE => as_f64(t.as_list()?).map(|f| OwnedArg::F64(f.into_inner())),
-            C_BOOL => as_bool(t.as_list()?).map(OwnedArg::Bool),
-            C_CHAR => as_char(t.as_list()?).map(OwnedArg::Char),
+            C_INT8 => Ok(OwnedArg::I8(as_i64(l)?.try_into()?)),
+            C_INT16 => Ok(OwnedArg::I16(as_i64(l)?.try_into()?)),
+            C_INT32 => Ok(OwnedArg::I32(as_i64(l)?.try_into()?)),
+            C_INT64 => as_i64(l).map(OwnedArg::I64),
+            C_UINT8 => Ok(OwnedArg::U8(as_i64(l)?.try_into()?)),
+            C_UINT16 => Ok(OwnedArg::U16(as_i64(l)?.try_into()?)),
+            C_UINT32 => Ok(OwnedArg::U32(as_i64(l)?.try_into()?)),
+            C_UINT64 => Ok(OwnedArg::U64(as_i64(l)?.try_into()?)),
+            C_FLOAT => Ok(OwnedArg::F32(as_f64(l)?.into_inner() as f32)),
+            C_DOUBLE => as_f64(l).map(|f| OwnedArg::F64(f.into_inner())),
+            C_BOOL => as_bool(l).map(OwnedArg::Bool),
+            C_CHAR => as_char(l).map(OwnedArg::Char),
             C_STR => {
-                let string = CString::new(t.as_list()?.listc()?).unwrap();
+                let string = CString::new(l.listc()?).unwrap();
                 let ptr = string.as_ptr();
                 Ok(OwnedArg::Str(string, ptr as *const u8))
             }
@@ -216,8 +232,15 @@ impl OwnedArg {
         use OwnedArg::*;
         #[allow(unreachable_patterns)]
         match self {
+            I8(i) => arg(i),
+            I16(i) => arg(i),
             I32(i) => arg(i),
             I64(i) => arg(i),
+            U8(u) => arg(u),
+            U16(u) => arg(u),
+            U32(u) => arg(u),
+            U64(u) => arg(u),
+            F32(f) => arg(f),
             F64(f) => arg(f),
             Bool(b) => arg(b),
             Char(c) => arg(c),
@@ -227,13 +250,21 @@ impl OwnedArg {
         }
     }
 
+    // unraw already deals with most of these
     #[inline]
     pub(crate) fn into_inner(self) -> List {
         use OwnedArg::*;
         #[allow(unreachable_patterns)]
         match self {
-            I32(i) => Array::scalar(i as i64),
+            /*I8(i) => Array::scalar(i as i64),
+            I16(i) => Array::scalar(i as i64),
+            I32(i) => Array::scalar(i as i64),*/
             I64(i) => Array::scalar(i),
+            /*U8(u) => Array::scalar(u as i64),
+            U16(u) => Array::scalar(u as i64),
+            U32(u) => Array::scalar(u as i64),
+            U64(u) => Array::scalar(u as i64),
+            F32(f) => Array::scalar(OrderedFloat(f as f64)),*/
             F64(f) => Array::scalar(OrderedFloat(f)),
             Bool(b) => Array::scalar(b),
             Char(c) => Array::scalar(c),
