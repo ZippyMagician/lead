@@ -256,17 +256,18 @@ impl Internals {
             // signature to be valid.
             #[cfg(feature = "ffi")]
             b"link" => {
+                use crate::ffi::*;
                 if b.is_some() {
                     return crate::err!(Domain);
                 }
                 let name = format!("{a}");
                 // TODO: Support other C ABI functions?
-                let sym = crate::ffi::internal::link_symbol(&name, None)?;
+                let sym = internal::link_symbol(&name)?;
                 let ar = arena.clone();
                 Ok(Some(
                     crate::function!(move |a, b, _| {
-                    crate::ffi::internal::call_symbol(
-                        sym.clone(), &ar, a.to_list()?,
+                    internal::call_symbol(
+                        sym.clone(), None, &ar, a.to_list()?,
                         b.map(|n| n.to_list()).transpose()?,
                     ).map(Type::from)
                 }; arena.clone(), scope.clone())

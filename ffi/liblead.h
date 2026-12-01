@@ -14,12 +14,14 @@ enum SCALARS {
 };
 
 typedef struct _Lead_List {
-    char t;
-    unsigned char* i;
-    size_t c;
-    size_t d;
-    size_t* r;
+    unsigned char t;   // type
+    unsigned char* i;  // data
+    size_t c;          // count
+    size_t d;          // dims
+    size_t* r;         // rank
 } Lead_List;
+
+#define EMPTY_LIST (Lead_List) {0}
 
 #endif
 

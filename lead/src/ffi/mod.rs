@@ -1,10 +1,11 @@
 pub mod internal;
 
-use std::alloc::{Layout, alloc, dealloc};
+use std::alloc::{Layout, alloc};
+use std::ffi::{CStr, CString, c_char, c_void};
 use std::mem::ManuallyDrop;
 
 use crate::function::Function;
-use crate::types::Type;
+use crate::types::Type as LeadType;
 use crate::types::list::{Array, List};
 use crate::types::map::Map;
 use crate::types::scalar::{self, Boxed, Scalar};
@@ -12,6 +13,7 @@ use crate::utils::Arena;
 use crate::utils::error::{Status, err};
 use crate::utils::list::with_list;
 
+use libffi::middle::*;
 use ordered_float::OrderedFloat;
 use smallvec::SmallVec;
 
@@ -32,12 +34,177 @@ pub(crate) enum ExternTypes {
     C_BOOL,
     C_CHAR,
     C_STR,
+    C_VOID,
+}
+
+// TODO: Rest
+pub(crate) enum OwnedArg {
+    I64(i64),
+    F64(f64),
+    Bool(bool),
+    Char(u8),
+    #[allow(dead_code)]
+    Str(CString, *const u8),
+    Void,
+}
+
+#[link(name = "c")]
+unsafe extern "C" {
+    pub(crate) unsafe fn malloc(size: usize) -> *mut std::ffi::c_void;
+    pub(crate) unsafe fn free(ptr: *mut std::ffi::c_void);
+}
+
+#[inline(always)]
+fn first<T: Scalar>(a: &Array<T>) -> Status<T> {
+    match a.list() {
+        [x] => Ok(*x),
+        _ => err!(ValueS, "expected scalar"),
+    }
+}
+
+macro_rules! scalar_as {
+    ($name:ident, $method:ident, $out:ty) => {
+        fn $name(l: &List) -> Status<$out> {
+            match l {
+                List::Integers(a) => first(a)?.$method(),
+                List::Doubles(a) => first(a)?.$method(),
+                List::Booleans(a) => first(a)?.$method(),
+                List::String(a) => first(a)?.$method(),
+                List::Boxes(_) => err!(ValueS, "expected a scalar, got a box"),
+            }
+        }
+    };
+}
+scalar_as!(as_i64, to_num, i64);
+scalar_as!(as_f64, to_float, OrderedFloat<f64>);
+scalar_as!(as_bool, to_bool, bool);
+scalar_as!(as_char, to_char, u8);
+
+#[allow(unused_macros)]
+macro_rules! get_scalar {
+    ($t:ty, $v:expr) => {{ $t::try_from($v).map_err(|_| Error::Value) }};
+}
+
+impl ExternTypes {
+    #[inline]
+    pub(crate) fn get_type(&self) -> Type {
+        use ExternTypes::*;
+        match self {
+            C_INT8 => Type::i8(),
+            C_INT16 => Type::i16(),
+            C_INT32 => Type::i32(),
+            C_INT64 => Type::i64(),
+            C_UINT8 => Type::u8(),
+            C_UINT16 => Type::u16(),
+            C_UINT32 => Type::u32(),
+            C_UINT64 => Type::u64(),
+            C_FLOAT => Type::f32(),
+            C_DOUBLE => Type::f64(),
+            C_BOOL => Type::u8(),
+            C_CHAR => Type::i8(),
+            C_STR => Type::pointer(),
+            C_VOID => Type::void(),
+        }
+    }
+
+    #[inline]
+    pub(crate) fn get_size(&self) -> usize {
+        use ExternTypes::*;
+        match self {
+            C_INT8 => 1,
+            C_INT16 => 2,
+            C_INT32 => 4,
+            C_INT64 => 8,
+            C_UINT8 => 1,
+            C_UINT16 => 2,
+            C_UINT32 => 4,
+            C_UINT64 => 8,
+            C_FLOAT => 4,
+            C_DOUBLE => 8,
+            C_BOOL => 1,
+            C_CHAR => 1,
+            C_STR => std::mem::size_of::<*const c_void>(),
+            C_VOID => 0,
+        }
+    }
+
+    #[inline]
+    fn parse_type(&self, t: &LeadType) -> Status<OwnedArg> {
+        use ExternTypes::*;
+        match self {
+            C_INT64 => as_i64(t.as_list()?).map(OwnedArg::I64),
+            C_DOUBLE => as_f64(t.as_list()?).map(|f| OwnedArg::F64(f.into_inner())),
+            C_BOOL => as_bool(t.as_list()?).map(OwnedArg::Bool),
+            C_CHAR => as_char(t.as_list()?).map(OwnedArg::Char),
+            C_STR => {
+                let string = CString::new(t.as_list()?.listc()?).unwrap();
+                let ptr = string.as_ptr();
+                Ok(OwnedArg::Str(string, ptr as *const u8))
+            }
+            _ => err!(Internal, "TODO: Other FFI types"),
+        }
+    }
+
+    #[inline]
+    /// Takes Boxed list
+    pub(crate) fn parse_types(types: &[ExternTypes], boxes: Array<Boxed>) -> Status<Vec<OwnedArg>> {
+        let boxes = boxes.list();
+        if boxes.len() != types.len() {
+            return err!(Domain);
+        }
+
+        types
+            .iter()
+            .zip(boxes)
+            .map(|(ty, x)| {
+                if x.0.is_null() {
+                    return err!(MemoryFault, "Null box ptr");
+                }
+
+                ty.parse_type(x.unbox())
+            })
+            .collect()
+    }
+}
+
+impl OwnedArg {
+    #[inline]
+    pub(crate) fn as_arg(&self) -> Arg<'_> {
+        use OwnedArg::*;
+        #[allow(unreachable_patterns)]
+        match self {
+            I64(i) => arg(i),
+            F64(f) => arg(f),
+            Bool(b) => arg(b),
+            Char(c) => arg(c),
+            Str(_, p) => arg(p),
+            Void => panic!("Unexpected void."),
+            _ => todo!(),
+        }
+    }
+
+    #[inline]
+    pub(crate) fn into_inner(self) -> List {
+        use OwnedArg::*;
+        #[allow(unreachable_patterns)]
+        match self {
+            I64(i) => Array::scalar(i),
+            F64(f) => Array::scalar(OrderedFloat(f)),
+            Bool(b) => Array::scalar(b),
+            Char(c) => Array::scalar(c),
+            Str(_, p) => List::string(unsafe {
+                str::from_utf8_unchecked(CStr::from_ptr(p as *const c_char).to_bytes())
+            }),
+            Void => List::empty(),
+            _ => todo!(),
+        }
+    }
 }
 
 #[repr(C)]
 pub struct Window {
     // tag
-    pub t: ScalarType,
+    pub t: u8,
     // list
     pub i: *mut u8,
     // count
@@ -78,15 +245,15 @@ impl Window {
         with_list!(a, |a| unsafe {
             if a.get_type() != b'X' {
                 let size = std::mem::size_of_val(&a.list()[0]);
-                let dst = alloc(Layout::array::<u8>(a.len() * size).unwrap());
+                let dst = malloc(a.len() * size) as *mut u8;
                 std::ptr::copy_nonoverlapping(a.list().as_ptr() as *const u8, dst, a.len() * size);
                 ptr = dst;
             } else {
                 const SIZE: usize = std::mem::size_of::<Boxed>();
-                let dst = alloc(Layout::array::<u8>(SIZE * a.len()).unwrap());
+                let dst = malloc(SIZE * a.len()) as *mut u8;
                 for (i, b) in a.list().iter().enumerate() {
                     // unwrap boxed value
-                    let t: &Type = b.unbox();
+                    let t: &LeadType = b.unbox();
                     let r: &ReprType = std::mem::transmute(t);
                     if r.tag != 1 {
                         return err!(Domain);
@@ -111,32 +278,17 @@ impl Window {
         })
     }
 
-    // SAFETY: Assumes FFI did not tamper with it
     #[inline]
     pub unsafe fn free(&self) {
-        let size = match self.t {
-            ScalarType::Number => std::mem::size_of::<i64>(),
-            ScalarType::Float => std::mem::size_of::<f64>(),
-            ScalarType::Boolean => std::mem::size_of::<bool>(),
-            ScalarType::Char => std::mem::size_of::<char>(),
-            ScalarType::Box => std::mem::size_of::<*mut Window>(),
-        };
         unsafe {
-            if self.t == ScalarType::Box {
-                let ptr = self.i as *mut *mut Window;
-                for i in 0..self.c {
-                    let wptr = ptr.add(i).read();
-                    dealloc(wptr as *mut u8, Layout::new::<Window>());
-                }
-            }
-            dealloc(self.i, Layout::array::<u8>(self.c * size).unwrap());
-            // Rank comes from pointer to list's rank, doesn't need to be dealloc'd
+            free(self.i as *mut _);
         }
     }
 
     #[inline]
     pub fn list(&self, a: &Arena) -> Status<List> {
-        match self.t {
+        let t = unsafe { std::mem::transmute(self.t) };
+        match t {
             ScalarType::Number => unsafe {
                 let ptr = self.i as *mut i64;
                 let rank =

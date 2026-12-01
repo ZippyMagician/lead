@@ -187,6 +187,14 @@ impl List {
     }
 
     #[inline]
+    pub fn arrayx(self) -> Status<Array<Boxed>> {
+        match self {
+            Self::Boxes(a) => Ok(a),
+            _ => err!(ValueS, "Expected array of boxes."),
+        }
+    }
+
+    #[inline]
     pub unsafe fn arrayx_unchecked(self) -> Array<Boxed> {
         match self {
             Self::Boxes(a) => a,

@@ -1,20 +1,22 @@
 extern crate libloading;
 
+use std::ffi::*;
 use std::path::Path;
 use std::sync::RwLock;
 
-use super::{ExternTypes, ScalarType, Window};
+use super::*;
 use crate::types::list::List;
 use crate::utils::Arena;
 use crate::utils::error::{Error, Status, err};
 
+use libffi::low::CodePtr;
+use libffi::middle::*;
 use libloading::Library;
 
-type InnerLink = unsafe extern "C" fn(...) -> *mut std::ffi::c_void;
 #[cfg(unix)]
-pub type LinkedFunction = libloading::os::unix::Symbol<InnerLink>;
+pub type LinkedFunction = libloading::os::unix::Symbol<CodePtr>;
 #[cfg(windows)]
-pub type LinkedFunction = libloading::os::windows::Symbol<InnerLink>;
+pub type LinkedFunction = libloading::os::windows::Symbol<CodePtr>;
 
 pub static CTX_LIBS: RwLock<Vec<Library>> = RwLock::new(Vec::new());
 
@@ -30,14 +32,14 @@ pub(crate) fn load_library(lib: &Path) -> Status {
     Ok(())
 }
 
-pub(crate) fn link_symbol(name: &str, _vars: Option<Vec<ExternTypes>>) -> Status<LinkedFunction> {
+pub(crate) fn link_symbol(name: &str) -> Status<CodePtr> {
     let lock =
         CTX_LIBS.read().ok().ok_or(Error::Internal("Failed to acquire shared libraries".into()))?;
     let mut res = Err(Error::Scope);
     'inner: for lib in lock.iter() {
         unsafe {
-            if let Ok(sym) = lib.get::<InnerLink>(name.as_bytes()) {
-                res = Ok(sym.into_raw());
+            if let Ok(sym) = lib.get::<unsafe extern "C" fn()>(name.as_bytes()) {
+                res = Ok(CodePtr::from_fun(*sym));
                 break 'inner;
             }
         }
@@ -47,39 +49,100 @@ pub(crate) fn link_symbol(name: &str, _vars: Option<Vec<ExternTypes>>) -> Status
     res
 }
 
-pub(crate) fn call_symbol(
-    symbol: LinkedFunction, arena: &Arena, a: List, b: Option<List>,
-) -> Status<List> {
-    let mut window2 = Window {
-        t: ScalarType::Number,
-        i: std::ptr::null_mut(),
-        c: 0,
-        d: 0,
-        r: std::ptr::null_mut(),
+pub unsafe fn call(cif: &Cif, fun: CodePtr, args: &[Arg], result_size: usize) -> Vec<u8> {
+    let mut result = vec![0; result_size];
+    unsafe {
+        libffi::raw::ffi_call(
+            cif.as_raw_ptr(),
+            Some(*fun.as_safe_fun()),
+            result.as_mut_ptr() as *mut c_void,
+            args.as_ptr() as *mut *mut c_void,
+        )
     };
-    if let Some(b) = &b {
-        window2 = Window::create(b)?;
-    }
+    result
+}
+
+#[inline]
+fn call_symbol_lead(symbol: CodePtr, arena: &Arena, a: List, b: Option<List>) -> Status<List> {
     let mut window1 = Window::create(&a)?;
+    let mut w;
+    let window2 = match &b {
+        Some(b) => {
+            w = Window::create(b)?;
+            &mut w
+        }
+        None => std::ptr::null_mut(),
+    };
 
     unsafe {
+        // eprintln!("w1={:p} w2={:p} w1.i={:p} w1.r={:p} w2.i={:p}",
+        //     &window1, &window2, window1.i, window1.r, (*window2).i);
         let return_value;
-        let res =
-            symbol(&mut window1, if b.is_some() { &mut window2 } else { std::ptr::null_mut() })
-                as *mut Window;
-        if !res.is_null() {
-            let window = &mut *res; // SAFETY: Checked for null. Other assumptions up to external
-            // function.
-            return_value = window.list(arena);
-            window1.free();
-            window2.free();
-            drop(a);
-            drop(b);
-            return return_value;
-        } else {
-            err!(MemoryFault, "Got null pointer from C FFI")
+        let caller: unsafe extern "C" fn(*mut Window, *mut Window) -> Window =
+            std::mem::transmute(symbol.0);
+        let res = caller(&mut window1, window2);
+        return_value = res.list(arena);
+        window1.free();
+        if !window2.is_null() {
+            (*window2).free();
         }
+        drop(a);
+        drop(b);
+        return return_value;
     }
+}
+
+#[inline]
+pub(crate) fn call_symbol(
+    symbol: CodePtr, vars: Option<Vec<ExternTypes>>, arena: &Arena, a: List, b: Option<List>,
+) -> Status<List> {
+    let Some(vars) = vars else {
+        return call_symbol_lead(symbol, arena, a, b);
+    };
+
+    let Some((return_type, args)) = vars.split_first() else {
+        return err!(Domain);
+    };
+
+    let cif = Cif::new(args.iter().map(ExternTypes::get_type), return_type.get_type());
+
+    let owned_args = ExternTypes::parse_types(&args, a.arrayx()?)?;
+    let args: Vec<Arg> = owned_args.iter().map(OwnedArg::as_arg).collect();
+    let ret = unsafe { call(&cif, symbol, &args, return_type.get_size()) };
+
+    match unraw(return_type, &ret) {
+        Ok(arg) => Ok(arg.into_inner()),
+        Err(e) => Err(e),
+    }
+}
+
+#[inline]
+fn unraw(ret: &ExternTypes, repr: &[u8]) -> Status<OwnedArg> {
+    use ExternTypes::*;
+    macro_rules! value {
+        ($c_ty:ty $(, $into:ty)?) => {
+            <$c_ty>::from_ne_bytes(repr.try_into().map_err(|_| Error::ValueS("repr slice is the same size as the type".into()))?) $(as $into)?
+        };
+    }
+    Ok(match ret {
+        C_INT8 => OwnedArg::I64(value!(c_char, i64)),
+        C_INT16 => OwnedArg::I64(value!(c_short, i64)),
+        C_INT32 => OwnedArg::I64(value!(c_int, i64)),
+        C_INT64 => OwnedArg::I64(value!(c_long, i64)),
+        C_UINT8 => OwnedArg::I64(value!(c_uchar, i64)),
+        C_UINT16 => OwnedArg::I64(value!(c_ushort, i64)),
+        C_UINT32 => OwnedArg::I64(value!(c_uint, i64)),
+        C_UINT64 => OwnedArg::I64(value!(c_ulong, i64)),
+        C_FLOAT => OwnedArg::F64(value!(c_float, f64)),
+        C_DOUBLE => OwnedArg::F64(value!(c_double, f64)),
+        C_BOOL => OwnedArg::Bool(value!(u8).to_bool()?),
+        C_CHAR => OwnedArg::Char(value!(c_uchar, u8)),
+        C_STR => {
+            let p = value!(usize, *const c_char);
+            OwnedArg::Str(unsafe { CStr::from_ptr(p).to_owned() }, p as *const u8)
+        },
+        C_VOID => OwnedArg::Void,
+    })
 }
 
 impl From<libloading::Error> for Error {
