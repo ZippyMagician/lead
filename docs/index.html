@@ -57,8 +57,25 @@ THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR I
             }
             header {
                 flex: none;
+                display: flex;
+                justify-content: space-between;
+                align-items: flex-start;
+                gap: 1rem;
                 padding: 1.5rem 2rem 1rem;
                 border-bottom: 1px solid var(--border);
+            }
+            .nav-link {
+                color: var(--accent);
+                font-size: 0.85rem;
+                text-decoration: none;
+                border: 1px solid var(--border);
+                background: var(--bg);
+                padding: 0.4rem 0.8rem;
+                white-space: nowrap;
+            }
+            .nav-link:hover,
+            .nav-link:focus-visible {
+                border-color: var(--accent);
             }
             header h1 {
                 font-size: 1.4rem;
@@ -114,6 +131,7 @@ THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR I
     <body>
         <header>
             <h1>lead <span>/ ayr rewrite</span></h1>
+            <a class="nav-link" href="run.html">TIO &rarr;</a>
         </header>
         <div id="output"></div>
         <div id="input-area">
@@ -129,7 +147,7 @@ THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR I
         </div>
 
         <script type="module">
-            import init, { exec_lead } from "./pkg/lead_wasm.js";
+            import init, { exec_lead_cli } from "./pkg/lead_wasm.js";
 
             try {
                 await init();
@@ -176,7 +194,7 @@ THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR I
                     histIdx = -1;
                     addInputLine(expr);
                     let result;
-                    result = exec_lead(expr);
+                    result = exec_lead_cli(expr);
                     if (/^(?:SCOPE|INTERNAL|DOMAIN|SYNTAX|BOX|MEMORY|NUMERIC|VALUE|ARG|MEMORY) \[\-?\d\](?:\: )?/.exec(result)) {
                         addLine("error-line", result);
                     } else if (result) {

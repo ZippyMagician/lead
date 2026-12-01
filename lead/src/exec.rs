@@ -71,12 +71,31 @@ impl Exec {
     }
 
     #[cfg(feature = "wasm")]
-    pub fn exec_wasm<'a>(&mut self, mut node_line: Vec<Node<'a>>) -> Status<String> {
-        // node_line.push(Node::Line);
-        let mut s = String::new();
-        self.exec_line(take(&mut node_line))?;
+    pub fn exec_wasm_cli<'a>(&mut self, mut line: Vec<Node<'a>>) -> Status<String> {
+        let mut s = String::new();        
+        self.exec_line(take(&mut line))?;
         if let Some(v) = self.right.take() {
             s.push_str(&format!("{}", utils::maybe_utf8(v)?));
+        }
+
+        self.run_gc();
+        return Ok(s);
+    }
+
+    #[cfg(feature = "wasm")]
+    pub fn exec_wasm<'a>(&mut self, mut node_lines: Vec<Node<'a>>) -> Status<String> {
+        let mut s = String::new();
+        let mut current = Vec::new();
+        node_lines.push(Node::Line);
+        for node in node_lines {
+            if matches!(node, Node::Line) {
+                self.exec_line(take(&mut current))?;
+                if let Some(v) = self.right.take() {
+                    s.push_str(&format!("{}\n", utils::maybe_utf8(v)?));
+                }
+            } else {
+                current.push(node);
+            }
         }
 
         self.run_gc();
