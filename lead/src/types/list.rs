@@ -147,6 +147,14 @@ impl List {
     }
 
     #[inline]
+    pub fn as_arrayc(&self) -> Status<&Array<u8>> {
+        match self {
+            Self::String(a) => Ok(a),
+            _ => err!(ValueS, "Expected string."),
+        }
+    }
+
+    #[inline]
     pub unsafe fn arrayc_unchecked(self) -> Array<u8> {
         match self {
             Self::String(a) => a,
@@ -592,6 +600,14 @@ impl<T: Scalar> Array<T> {
     #[inline(always)]
     pub fn is_scalar(&self) -> bool {
         self.len() == 1
+    }
+
+    #[inline(always)]
+    pub fn as_scalar(&self) -> Status<T> {
+        match self.list() {
+            [x] => Ok(*x),
+            _ => err!(ValueS, "expected scalar"),
+        }
     }
 
     // Swaps out rank. It is in place if possible

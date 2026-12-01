@@ -30,13 +30,9 @@ Lead_List test_list(Lead_List* a, Lead_List* b) {
     Lead_List r = {0};
     size_t maximum = max(a->c, b->c);
 
-    printf("begin");
     r.t = INTEGER;
-    printf("0");
     r.i = calloc(maximum, sizeof(int64_t));
-    printf("1");
     r.c = maximum;
-    printf("2\n");
 
     const int64_t* as = (int64_t*)a->i;
     const int64_t* bs = (int64_t*)b->i;

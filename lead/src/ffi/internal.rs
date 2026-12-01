@@ -94,7 +94,7 @@ fn call_symbol_lead(symbol: CodePtr, arena: &Arena, a: List, b: Option<List>) ->
 
 #[inline]
 pub(crate) fn call_symbol(
-    symbol: CodePtr, vars: Option<Vec<ExternTypes>>, arena: &Arena, a: List, b: Option<List>,
+    symbol: CodePtr, vars: Option<&[ExternTypes]>, arena: &Arena, a: List, b: Option<List>,
 ) -> Status<List> {
     let Some(vars) = vars else {
         return call_symbol_lead(symbol, arena, a, b);

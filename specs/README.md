@@ -302,41 +302,55 @@ TODO. Old(er):
     ENC::(0&#,>&[)"&:(-`"&:(max/)#&>")@1#:
 
 ## FFI
-lead supports a rudimentary FFI interop with C. Link C files with the provided `ffi/liblead.h`. Functions are defined as
-```rs
-fn(*mut Window, *mut Window) -> *mut Window
-```
-to be compatible with lead. Currently, one would import, for example:
+lead supports a rudimentary FFI interop with C. Link C files with the provided `ffi/liblead.h`. For example,
 ```c
 // liblinkingtest.so
 #include "liblead.h"
 #include <stdlib.h>
 
 // If monadic b is NULL
-Lead_List* do_things(Lead_List* a, Lead_List* b) {
-    if (a->c == 0) return a;
+Lead_List do_things(Lead_List* a, Lead_List* b) {
+    if (b != NULL) exit(-1);
+    Lead_List r = {0};
+    r.t = a->t;
+    r.c = a->c;
+    r.i = calloc(r.c, sizeof(long));
+    r.d = a->d;
+    r.r = malloc(sizeof(size_t) * r.d);
+    memcpy(r.r, a->r);
+    if (r.d == 0) return r;
+
     switch (a->t) {
     CHAR: BOX: BOOLEAN:
         break;
-    NUMBER:
-        for(int i=0;i<a->c;i++)
-            a->i[i] = abs(a->i[i]);
+    INTEGER:
+        for(int i=0;i<r.c;i++)
+            r.i[i] = abs(a->i[i]);
         break;
     FLOAT:
-        *a->i = abs(*a->i | 0);
+        for(int i=0;i<r.c;i++)
+            r.i[i] = abs(*a->i[i] | 0);
         break;
     }
-    return a;
+    return r;
 }
 ```
 And then in lead
 ```    
     []extern'liblinkingtest.so'
     test:[:]{do_things:[]link'do_things'}
-    test.do_things _65
-65
+    test.do_things _65 _4
+65 4
 ```
 `[]extern` and `[]link` serve as semi pre-processed internals, allowing them to be passed as values despite yielding functions.
+
+Additionally, linking to general foreign functions via the C ABI is also supported. For example,
+```
+    []extern'libc.so'
+    printf: 'void' 'char*' []foreign 'printf'
+    printf <'Hello, World!'
+Hello, World!
+```
 
 ## Quick examples
 As I think of them
@@ -377,5 +391,6 @@ List will be updated as more internals are introduced. These generally are eithe
 | `[]STDOUT`  |  Write only  |    n/a    |Directly write value to STDOUT|                   |Not on WASM|
 | `[]extern`  |  Function    |    n/a    |Provide external shared object|                   |Requires `ffi` feature|
 | `[]link`    |  Function    |    n/a    |Returns function pointer from linked external libs| |Requires `ffi` feature|
+| `[]foreign` |  Function    |    n/a    |Returns function pointer from linked external libs| |Requires `ffi` feature|
 | `[]time`    |  Function    |    n/a    |  `I []time C` evals lead program `C` `I` times, returns avg.| | |
 | `[]import`  |  Function    |    n/a    |Returns map over all global values from provided file| | |

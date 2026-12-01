@@ -150,6 +150,7 @@ impl Internals {
         {
             uniq.insert("extern".to_string());
             uniq.insert("link".to_string());
+            uniq.insert("foreign".to_string());
         }
         uniq.insert("time".to_string());
         uniq.insert("import".to_string());
@@ -163,6 +164,8 @@ impl Internals {
             b"extern" => true,
             #[cfg(feature = "ffi")]
             b"link" => true,
+            #[cfg(feature = "ffi")]
+            b"foreign" => true,
             _ => false,
         }
     }
@@ -261,7 +264,6 @@ impl Internals {
                     return crate::err!(Domain);
                 }
                 let name = format!("{a}");
-                // TODO: Support other C ABI functions?
                 let sym = internal::link_symbol(&name)?;
                 let ar = arena.clone();
                 Ok(Some(
@@ -269,6 +271,36 @@ impl Internals {
                     internal::call_symbol(
                         sym.clone(), None, &ar, a.to_list()?,
                         b.map(|n| n.to_list()).transpose()?,
+                    ).map(Type::from)
+                }; arena.clone(), scope.clone())
+                    .into(),
+                ))
+            }
+            #[cfg(feature = "ffi")]
+            b"foreign" => {
+                use crate::ffi::*;
+                let Some(b) = b else {
+                    return crate::err!(Domain);
+                };
+
+                let name = format!("{a}");
+                let args = match b.to_list()? {
+                    s @ List::String(_) => vec![crate::types::scalar::boxed(arena, s)?],
+                    List::Boxes(b) => b.list().to_vec(),
+                    _ => return err!(Domain),
+                };
+
+                let args = ExternTypes::from_strings(args)?;
+                let sym = internal::link_symbol(&name)?;
+                let ar = arena.clone();
+                Ok(Some(
+                    crate::function!(move |a, b, _| {
+                    if b.is_some() {
+                        return err!(Argument);
+                    }
+                    internal::call_symbol(
+                        sym.clone(), Some(&args), &ar, a.to_list()?,
+                        None,
                     ).map(Type::from)
                 }; arena.clone(), scope.clone())
                     .into(),

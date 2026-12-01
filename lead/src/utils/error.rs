@@ -96,6 +96,14 @@ impl From<std::str::Utf8Error> for Error {
     }
 }
 
+use std::num::TryFromIntError;
+impl From<TryFromIntError> for Error {
+    #[inline(always)]
+    fn from(_: TryFromIntError) -> Self {
+        Error::ValueS("Invalid integer coersion".into())
+   }
+}
+
 impl<T> From<Error> for Status<T>
 where
     T: Clone,

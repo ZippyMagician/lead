@@ -39,6 +39,7 @@ pub(crate) enum ExternTypes {
 
 // TODO: Rest
 pub(crate) enum OwnedArg {
+    I32(i32),
     I64(i64),
     F64(f64),
     Bool(bool),
@@ -54,22 +55,14 @@ unsafe extern "C" {
     pub(crate) unsafe fn free(ptr: *mut std::ffi::c_void);
 }
 
-#[inline(always)]
-fn first<T: Scalar>(a: &Array<T>) -> Status<T> {
-    match a.list() {
-        [x] => Ok(*x),
-        _ => err!(ValueS, "expected scalar"),
-    }
-}
-
 macro_rules! scalar_as {
     ($name:ident, $method:ident, $out:ty) => {
         fn $name(l: &List) -> Status<$out> {
             match l {
-                List::Integers(a) => first(a)?.$method(),
-                List::Doubles(a) => first(a)?.$method(),
-                List::Booleans(a) => first(a)?.$method(),
-                List::String(a) => first(a)?.$method(),
+                List::Integers(a) => a.as_scalar()?.$method(),
+                List::Doubles(a) => a.as_scalar()?.$method(),
+                List::Booleans(a) => a.as_scalar()?.$method(),
+                List::String(a) => a.as_scalar()?.$method(),
                 List::Boxes(_) => err!(ValueS, "expected a scalar, got a box"),
             }
         }
@@ -128,10 +121,60 @@ impl ExternTypes {
         }
     }
 
+    // Based on uiua's implementation
+    #[inline]
+    fn from_string(a: &Array<u8>) -> Status<ExternTypes> {
+        let s = str::from_utf8(a.list())?;
+        let input = s.trim();
+
+        if let Some(ptr) = input.strip_suffix('*') {
+            if ptr == "char" {
+                return Ok(Self::C_STR);
+            }
+
+            return err!(Internal, "TODO: Support pointers");
+        }
+
+        let (sign, input) = match input.strip_prefix("unsigned").or_else(|| input.strip_prefix("u")) {
+            Some(scalar) => (false, scalar),
+            None => (true, input),
+        };
+
+        if let Some(ty) = match input {
+            "void" => Some(Self::C_VOID),
+            "char" => Some(Self::C_CHAR),
+            "bool" => Some(Self::C_BOOL),
+            "short" | "int16_t" => Some(if sign { Self::C_INT16 } else { Self::C_UINT16 }),
+            "int" | "int32_t" => Some(if sign { Self::C_INT32 } else { Self::C_UINT32 }),
+            "long" | "int64_t" => Some(if sign { Self::C_INT64 } else { Self::C_UINT64 }),
+            "float" => Some(Self::C_FLOAT),
+            "double" => Some(Self::C_DOUBLE),
+            _ => None,
+        } {
+            return Ok(ty);
+        }
+
+        err!(Syntax, format!("Unrecognized FFI type {s:?}"))
+    }
+
+    #[inline]
+    pub(crate) fn from_strings(a: Vec<Boxed>) -> Status<Vec<ExternTypes>> {
+        a.iter()
+            .map(|x| {
+                if x.0.is_null() {
+                    return err!(MemoryFault, "Null box ptr");
+                }
+
+                ExternTypes::from_string(x.unbox().as_list()?.as_arrayc()?)
+            })
+            .collect()
+    }
+
     #[inline]
     fn parse_type(&self, t: &LeadType) -> Status<OwnedArg> {
         use ExternTypes::*;
         match self {
+            C_INT32 => Ok(OwnedArg::I32(as_i64(t.as_list()?)?.try_into()?)),
             C_INT64 => as_i64(t.as_list()?).map(OwnedArg::I64),
             C_DOUBLE => as_f64(t.as_list()?).map(|f| OwnedArg::F64(f.into_inner())),
             C_BOOL => as_bool(t.as_list()?).map(OwnedArg::Bool),
@@ -173,6 +216,7 @@ impl OwnedArg {
         use OwnedArg::*;
         #[allow(unreachable_patterns)]
         match self {
+            I32(i) => arg(i),
             I64(i) => arg(i),
             F64(f) => arg(f),
             Bool(b) => arg(b),
@@ -188,6 +232,7 @@ impl OwnedArg {
         use OwnedArg::*;
         #[allow(unreachable_patterns)]
         match self {
+            I32(i) => Array::scalar(i as i64),
             I64(i) => Array::scalar(i),
             F64(f) => Array::scalar(OrderedFloat(f)),
             Bool(b) => Array::scalar(b),
