@@ -106,7 +106,12 @@ pub(crate) fn call_symbol(
 
     let cif = Cif::new(args.iter().map(ExternTypes::get_type), return_type.get_type());
 
-    let owned_args = ExternTypes::parse_types(&args, a.arrayx()?)?;
+    let passed = if let List::Boxes(b) = &a {
+        b.list()
+    } else {
+        &[scalar::boxed(arena, a)?]
+    };
+    let owned_args = ExternTypes::parse_types(&args, passed)?;
     let args: Vec<Arg> = owned_args.iter().map(OwnedArg::as_arg).collect();
     let ret = unsafe { call(&cif, symbol, &args, return_type.get_size()) };
 

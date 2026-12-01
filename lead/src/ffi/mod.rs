@@ -206,8 +206,7 @@ impl ExternTypes {
 
     #[inline]
     /// Takes Boxed list
-    pub(crate) fn parse_types(types: &[ExternTypes], boxes: Array<Boxed>) -> Status<Vec<OwnedArg>> {
-        let boxes = boxes.list();
+    pub(crate) fn parse_types(types: &[ExternTypes], boxes: &[Boxed]) -> Status<Vec<OwnedArg>> {
         if boxes.len() != types.len() {
             return err!(Domain);
         }

@@ -240,7 +240,7 @@ impl<'a> Lexer<'a> {
     // Literals support UTF-8 characters
     #[inline(always)]
     fn valid_lit_chr(chr: char) -> bool {
-        !chr.is_whitespace() && !chr.is_ascii_punctuation()
+        !chr.is_whitespace() && (!chr.is_ascii_punctuation() || chr == '_')
     }
 
     #[inline(always)]
