@@ -6,32 +6,27 @@ use wasm_bindgen::prelude::*;
 use lead_core::*;
 
 thread_local! {
-    static SCOPE: RefCell<scope::ScopeInternal> = scope::new_scope().take().into();
-    static ARENA: RefCell<utils::heap::Heap> = RefCell::new(utils::heap::Heap::new());
+    static SCOPE: Rc<RefCell<scope::ScopeInternal>> = scope::new_scope();
+    static ARENA: Rc<RefCell<utils::heap::Heap>> = Rc::new(RefCell::new(utils::heap::Heap::new()));
+}
+
+#[cfg(feature = "wasm-debug")]
+#[wasm_bindgen(start)]
+pub fn start() {
+    console_error_panic_hook::set_once();
 }
 
 #[wasm_bindgen]
 pub fn exec_lead(input: &str) -> String {
-    let scope = SCOPE.take();
-    let arena = ARENA.take();
-    let s = Rc::new(RefCell::new(scope));
-    let a = Rc::new(RefCell::new(arena));
+    let a = ARENA.with(|a| a.clone());
+    let s = SCOPE.with(|s| s.clone());
 
     let mut lexer = lex::Lexer::new(input);
     if let Err(e) = lexer.tokenize() {
-        let scope = s.take();
-        let arena = a.take();
-        SCOPE.set(scope);
-        ARENA.set(arena);
         return e.to_string();
     }
     let mut parser = parse::Parser::new(a.clone(), s.clone(), lexer.tokens());
     if let Err(e) = parser.parse() {
-        drop(parser);
-        let scope = s.take();
-        let arena = a.take();
-        SCOPE.set(scope);
-        ARENA.set(arena);
         return e.to_string();
     }
     let mut exec = exec::Exec::new(a.clone(), s.clone());
@@ -39,11 +34,6 @@ pub fn exec_lead(input: &str) -> String {
 
     let res = exec.exec_wasm(parser.nodes()).map_or_else(|e| e.to_string(), |v| v);
 
-    drop(exec);
-    let scope = s.take();
-    let arena = a.take();
-    SCOPE.set(scope);
-    ARENA.set(arena);
     res
 }
 

@@ -1,0 +1,249 @@
+<!-- https://github.com/ZippyMagician/ayr/blob/master/index.html -->
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>lead</title>
+    <style>
+        :root {
+            --bg: #181616;
+            --surface: #1D1C19;
+            --border: #393836;
+            --text: #c5c9c5;
+            --dim: #625e5a;
+            --accent: #8ba4b0;
+            --green: #87a987;
+            --red: #c4746e;
+            --mono: 
+                "JetBrains Mono", "Fira Code", "Cascadia Code", monospace;
+        }
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            background: var(--bg);
+            color: var(--text);
+            font-family: var(--mono);
+            min-height: 100vh;
+        }
+        header {
+            padding: 1.5rem 2rem 1rem;
+            border-bottom: 1px solid var(--border);
+        }
+        header h1 { font-size: 1.4rem; font-weight: 600; color: var(--accent); }
+        header h1 span { color: var(--dim); font-weight: 400; }
+        header p { color: var(--dim); font-size: 0.8rem; margin-top: 0.3rem; }
+
+        main { padding: 1rem 2rem 3rem; }
+
+        .toolbar {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 0.6rem;
+            margin-bottom: 1rem;
+        }
+        button, #flags {
+            font-family: var(--mono);
+            font-size: 0.85rem;
+            color: var(--text);
+            background: var(--surface);
+            border: 1px solid var(--border);
+            padding: 0.45rem 0.8rem;
+            outline: none;
+        }
+        button { cursor: pointer; }
+        button:hover, button:focus-visible { border-color: var(--accent); color: var(--accent); }
+        #run { color: var(--green); }
+        #run:hover { border-color: var(--green); color: var(--green); }
+        #flags { width: 14rem; }
+        #flags::placeholder, textarea::placeholder { color: var(--dim); }
+        #flags:focus, textarea:focus { border-color: var(--accent); }
+        #bytes { color: var(--dim); }
+
+        textarea {
+            display: block;
+            width: 100%;
+            height: 4rem;
+            margin-bottom: 0.6rem;
+            padding: 0.6rem 0.8rem;
+            resize: vertical;
+            background: var(--surface);
+            color: var(--text);
+            border: 1px solid var(--border);
+            outline: none;
+            font-family: var(--mono);
+            font-size: 0.95rem;
+            line-height: 1.5;
+            caret-color: var(--accent);
+        }
+        #code { height: 7rem; }
+
+        #se-template { display: none; margin-bottom: 0.6rem; }
+        #template { color: var(--red); height: 9rem; }
+
+        .label {
+            color: var(--dim);
+            font-size: 0.75rem;
+            margin: 1rem 0 0.4rem;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+        }
+        #output {
+            min-height: 6rem;
+            padding: 0.8rem 1rem;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            font-size: 0.95rem;
+            line-height: 1.6;
+        }
+        .line { white-space: pre-wrap; word-break: break-all; }
+        .info-line { color: var(--dim); }
+        .result-line { color: var(--green); }
+        .error-line { color: var(--red); }
+        .link-line a { color: var(--accent); }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>lead <span>/ ayr rewrite</span></h1>
+        <p>TIO</p>
+    </header>
+
+    <main>
+        <div class="toolbar">
+            <button id="run">Run (Esc): <span id="bytes">0</span> byte(s)</button>
+            <button id="permalink">Permalink</button>
+            <button id="se-toggle">Show SE Template</button>
+            <input type="hidden" id="flags" placeholder="Flags, no spaces or dashes" autocomplete="off" spellcheck="false" />
+        </div>
+
+        <textarea id="code-header" placeholder="Program Header" spellcheck="false"></textarea>
+        <textarea id="code" placeholder="Main Program" spellcheck="false" autofocus></textarea>
+        <textarea id="code-footer" placeholder="Program Footer" spellcheck="false"></textarea>
+        <textarea id="ins" placeholder="Program Input" spellcheck="false"></textarea>
+
+        <div id="se-template">
+            <textarea id="template" placeholder="StackExchange post template" readonly></textarea>
+            <button id="copy">Copy</button>
+        </div>
+
+        <div class="label">Output</div>
+        <div id="output"><div class="line info-line">Output goes here</div></div>
+    </main>
+
+    <script type="module">
+        import init, { exec_lead } from "./pkg/lead_wasm.js";
+
+        // Load WASM
+        try {
+            await init();
+            console.log("LOADED!");
+        } catch (e) {
+            output.innerHTML = "";
+            addLine("error-line", "Failed to load WASM: " + e.message);
+            throw e;
+        }
+
+        const get = (id) => document.getElementById(id);
+        const header = get("code-header"), code = get("code"), footer = get("code-footer");
+        const ins = get("ins"), flags = get("flags"), bytes = get("bytes");
+        const template = get("template"), output = get("output");
+
+        const encodeLink = (s) => btoa(s).replace(/=/g, "@");
+        const decodeLink = (s) => atob(s.replace(/@/g, "="));
+        const fields = () => [header, code, footer, ins, flags].map((f) => f.value);
+        const baseUrl = () => location.origin + location.pathname;
+        const permalinkUrl = () => baseUrl() + "#" + fields().map(encodeLink).join("/");
+
+        function addLine(cls, text) {
+            const div = document.createElement("div");
+            div.className = "line " + cls;
+            div.textContent = text;
+            output.appendChild(div);
+            return div;
+        }
+
+        function updateBytes() {
+            bytes.textContent = code.value.length;
+        }
+
+        function updateTemplate() {
+            const f = flags.value.replace(/e/g, "");
+            template.value =
+                "# lead" + (f ? " `-" + f + "`" : "") + ", " + code.value.length + " bytes\n\n" +
+                "```\n" + code.value + "\n```\n" +
+                "[Try it!](" + permalinkUrl() + ")\n\n# Explained\n\nELABORATE HERE";
+        }
+
+        function refresh() {
+            updateBytes();
+            updateTemplate();
+        }
+
+        // Load state from the URL hash
+        const hash = location.href.split("#")[1];
+        if (hash) {
+            try {
+                const parts = hash.split("/").map(decodeLink);
+                [header.value, code.value, footer.value, ins.value, flags.value] =
+                    [0, 1, 2, 3, 4].map((i) => parts[i] || "");
+            } catch (e) { /* ignore malformed links */ }
+        }
+        refresh();
+
+        const ERROR_RE = /^(?:SCOPE|INTERNAL|DOMAIN|SYNTAX|BOX|MEMORY|NUMERIC|VALUE|ARG) \[\-?\d\](?:\: )?/;
+
+        function run() {
+            let src = header.value + "\n" + code.value + "\n" + footer.value;
+            output.innerHTML = "";
+            let result;
+            try {
+                result = exec_lead(src);
+            } catch (e) {
+                addLine("error-line", String(e));
+                return;
+            }
+            if (ERROR_RE.test(result)) addLine("error-line", result);
+            else if (result) addLine("result-line", result);
+            else addLine("info-line", "(no output)");
+        }
+
+        function toggleTemplate() {
+            updateTemplate();
+            const div = get("se-template"), btn = get("se-toggle");
+            const hidden = getComputedStyle(div).display === "none";
+            div.style.display = hidden ? "block" : "none";
+            btn.textContent = hidden ? "Hide SE Template" : "Show SE Template";
+        }
+
+        function showPermalink() {
+            const url = permalinkUrl();
+            output.innerHTML = "";
+            const div = addLine("link-line", "");
+            const a = document.createElement("a");
+            a.href = url;
+            a.textContent = "`" + code.value + "` " + code.value.length + " bytes";
+            div.appendChild(a);
+            addLine("info-line", "[`" + code.value + "` " + code.value.length + " bytes](" + url + ")");
+        }
+
+        get("run").addEventListener("click", run);
+        get("permalink").addEventListener("click", showPermalink);
+        get("se-toggle").addEventListener("click", toggleTemplate);
+        get("copy").addEventListener("click", () => {
+            template.select();
+            navigator.clipboard?.writeText(template.value).catch(() => document.execCommand("copy"));
+        });
+
+        for (const el of [header, code, footer, ins, flags]) el.addEventListener("input", refresh);
+
+        document.addEventListener("keydown", (e) => {
+            if (e.key === "Escape") run();
+        });
+    </script>
+</body>
+</html>
