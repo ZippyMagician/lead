@@ -110,7 +110,7 @@ where
     let res = if boxit {
         List::Boxes(unsafe {
             Array::<Boxed>::try_alloc_iter(
-                from.1,
+                &[values.len()],
                 values.into_iter().map(|v| scalar::boxed(arena, v)),
             )?
         })
