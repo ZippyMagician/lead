@@ -22,18 +22,20 @@ use lead_core::utils::{Arena, error::Status, heap::Heap};
 #[cfg(feature = "readline")]
 use rustyline::{Cmd, Config, Editor, KeyCode, KeyEvent, Modifiers, error::ReadlineError};
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq, Eq)]
 enum Mode {
+    #[default]
     Cli,
     File(OsString),
 }
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct Args {
     pub zero: bool,
     pub debug: bool,
     pub io: i64,
     pub eval: bool,
+    pub history: OsString,
 
     pub mode: Mode,
     // ...
@@ -51,30 +53,39 @@ fn os_str_to_bytes(s: &OsStr) -> Cow<'_, [u8]> {
     Cow::Owned(s.to_string_lossy().into_owned().into_bytes())
 }
 
-fn help() -> ! {
-    println!("{HELP}");
+fn help(msg: &str) -> ! {
+    println!("{msg}{HELP}");
     std::process::exit(1)
 }
 
 fn parse_args() -> Args {
-    let mut args = Args { zero: false, debug: false, io: 0, eval: false, mode: Mode::Cli }; // default
+    let mut args: Args = Default::default();
+    // Default history file path
+    args.history = home_dir().unwrap_or("".into()).join("lead_history.txt").into();
 
     let mut os_args = std::env::args_os().skip(1);
     while let Some(arg) = os_args.next() {
         let bytes = os_str_to_bytes(arg.as_os_str());
         match bytes.as_ref() {
+            b"-h" | b"-help" | b"-?" => help(""),
             b"-0" => args.zero = true,
             b"-debug" => args.debug = true,
             b"-io" => {
                 let Some(Some(num)) = os_args.next().map(|s| s.to_str()?.parse::<i64>().ok())
                 else {
-                    help()
+                    help("Missing argument.\n")
                 };
                 args.io = num;
             }
             b"-e" => args.eval = true,
+            b"-H" | b"-history" => {
+                let Some(path) = os_args.next() else {
+                    help("Missing argument.\n")
+                };
+                args.history = path;
+            }
             _ if bytes[0] != b'-' => args.mode = Mode::File(arg),
-            _ => help(),
+            _ => help("Invalid command.\n"),
         }
     }
 
@@ -168,7 +179,7 @@ fn main() -> Res {
             std::process::exit(0);
         } else {
             println!("File {f:?} not found.");
-            help()
+            help("")
         }
     }
 
@@ -208,7 +219,8 @@ fn main() -> Res {
 
         rl.bind_sequence(KeyEvent(KeyCode::Tab, Modifiers::NONE), Cmd::Insert(1, "\t".to_string()));
         rl.bind_sequence(KeyEvent::ctrl('n'), Cmd::Insert(1, "\n".to_string()));
-        if rl.load_history("history.txt").is_err() {
+
+        if rl.load_history(&args.history).is_err() {
             println!("No previous history.");
         }
         loop {
@@ -219,6 +231,7 @@ fn main() -> Res {
                     println!("  <Alt-P>       Search history -- back");
                     println!("  <Ctrl-N>      Insert literal newline");
                     println!("See specs/README.md for language overview");
+                    println!("History file location: {:?}", args.history);
                 }
                 Ok(line) => {
                     rl.add_history_entry(line.as_str())?;
@@ -233,7 +246,30 @@ fn main() -> Res {
                 }
             }
         }
-        rl.append_history("history.txt")
+        rl.append_history(&args.history)
+    }
+}
+
+#[cfg(feature = "readline")]
+#[inline]
+fn home_dir() -> Option<std::path::PathBuf> {
+    #[cfg(windows)]
+    {
+        if let Some(p) = std::env::var_os("USERPROFILE").filter(|p| !p.is_empty()) {
+            return Some(std::path::PathBuf::from(p));
+        }
+        match (env::var_os("HOMEDRIVE"), std::env::var_os("HOMEPATH")) {
+            (Some(drive), Some(path)) => {
+                let mut p = std::path::PathBuf::from(drive);
+                p.push(path);
+                Some(p)
+            }
+            _ => None,
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        std::env::var_os("HOME").filter(|p| !p.is_empty()).map(std::path::PathBuf::from)
     }
 }
 
@@ -260,13 +296,18 @@ macro_rules! concat_str {
 }
 
 const HEADER: &str = concat_str!("lead (", lead_core::VERSION, ")");
-const HELP: &str = concat_str!(HEADER, r#"
+const HELP: &str = concat_str!(
+    HEADER,
+    r#"
 Usage:
     lead <file> [flags] - Runs file
     lead [flags]        - Runs CLI
 
 Flags:
+    -h | -help | -?     - Show this help message
+    -H | -history       - Override history file loc for CLI
     -debug              - Debug information
-    -0                  - Swaps 0 & 1 range symbols
-    -e                  - Eval STDIN"#
+    -0                  - Swaps 0 & 1 range symbols ([]RANGEI:0)
+    -e                  - Eval STDIN
+    -io <number>        - Sets []IO"#
 );
