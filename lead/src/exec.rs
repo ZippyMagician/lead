@@ -72,7 +72,7 @@ impl Exec {
 
     #[cfg(feature = "wasm")]
     pub fn exec_wasm_cli<'a>(&mut self, mut line: Vec<Node<'a>>) -> Status<String> {
-        let mut s = String::new();        
+        let mut s = String::new();
         self.exec_line(take(&mut line))?;
         if let Some(v) = self.right.take() {
             s.push_str(&format!("{}", utils::maybe_utf8(v)?));
@@ -564,13 +564,12 @@ impl Exec {
             }
 
             if has_colon {
-                if build.is_empty() {
+                if build.is_empty() || i > 0 && utils::is_instant(&g[i - 1], &self.scope) {
                     build.push(f);
                 } else {
                     let g = build.pop().unwrap();
                     build.push(function!(
-                        move |a, b, _|
-                            f.monadic_call(g.call_fn(a, b)?);
+                        move |a, b, _| f.monadic_call(g.call_fn(a, b)?);
                         self.arena.clone(), self.scope.clone()
                     ));
                 }
