@@ -359,14 +359,14 @@ create_op_generic!(
             std::hint::cold_path();
             return err!(NaN);
         }
-        Ok(a % b)
+        Ok(a.rem_euclid(b))
     },
     {
         if b == 0. {
             std::hint::cold_path();
             return err!(NaN);
         }
-        Ok(a % b)
+        Ok(OrderedFloat(a.into_inner().rem_euclid(b.into_inner())))
     },
     {
         if b == 0 {
@@ -374,7 +374,7 @@ create_op_generic!(
             return err!(NaN);
         }
 
-        let hi = a as i64 % b as i64;
+        let hi = (a as i64).rem_euclid(b as i64);
         if hi < 0 || hi > 255 {
             std::hint::cold_path();
             return err!(Value);
@@ -447,6 +447,11 @@ trait WrappingAdd {
     fn wrapping_add(self, rhs: Self) -> Self::Output;
 }
 
+trait RemEuclid {
+    type Output;
+    fn rem_euclid(self, rhs: Self) -> Self::Output;
+}
+
 impl WrappingAdd for OrderedFloat<f64> {
     type Output = Self;
     #[inline]
@@ -461,6 +466,14 @@ impl WrappingAdd for OrderedFloat<f64> {
         } else {
             sum
         }
+    }
+}
+
+impl RemEuclid for OrderedFloat<f64> {
+    type Output = Self;
+    #[inline]
+    fn rem_euclid(self, rhs: Self) -> Self {
+        Self(self.0.rem_euclid(rhs.0))
     }
 }
 
@@ -481,20 +494,20 @@ impl_numeric_traits![i64, u8];
 macro_rules! impl_self_ops {
     ($($t:ty)|*) => {$(
         impl_self_ops! {
-            $t, Add, add;
-            $t, WrappingAdd, wrapping_add;
-            $t, Sub, sub;
-            $t, Mul, mul;
-            $t, Div, div;
-            $t, Rem, rem;
+            $t, Add, add, add;
+            $t, WrappingAdd, wrapping_add, wrapping_add;
+            $t, Sub, sub, sub;
+            $t, Mul, mul, mul;
+            $t, Div, div, div;
+            $t, Rem, rem, rem_euclid;
         }
     )*};
 
-    ($($t:ty, $tr:ty, $name:ident);*;) => {$(
+    ($($t:ty, $tr:ty, $name:ident, $fn:ident);*;) => {$(
         impl $tr for Array<$t> {
             type Output = $crate::utils::error::Status<Array<$t>>;
             fn $name(mut self, mut rhs: Self) -> Self::Output {
-                scalar_op!(self, rhs, $name)
+                scalar_op!(self, rhs, $fn)
             }
         }
     )*};
