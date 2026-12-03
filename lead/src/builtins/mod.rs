@@ -112,8 +112,10 @@ define_syms! {
     Exclamation     => (b"!", 0, true, false, symbols::factorial; [0, 0], true, true, symbols::binom);
     LeftArrow       => (b"<", 99, false, true, symbols::boxed; [0, 0], true, false, symbols::lt);
     LeftArrowColon  => (b"<:", 99, true, false, symbols::gradeup; [0, 0], true, false, symbols::lte);
+    LeftArrowDot    => (b"<.", 0, true, false, symbols::floor; [0, 0], true, false, symbols::min);
     RightArrow      => (b">", 99, false, true, symbols::unbox; [0, 0], true, false, symbols::gt);
     RightArrowColon => (b">:", 99, true, false, symbols::gradedown; [0, 0], true, false, symbols::gte);
+    RightArrowDot   => (b">.", 0, true, false, symbols::ceil; [0, 0], true, false, symbols::max);
     Caret           => (b"^", 0, true, false, symbols::exp; [0, 0], true, false, symbols::pow);
     Dollar          => (b"$", 99, true, false, symbols::shape; [1, 99], true, false, symbols::reshape);
     LeftBracket     => (b"[", 99, false, true, symbols::identity; [99, 99], true, true, symbols::left);

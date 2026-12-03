@@ -286,6 +286,56 @@ create_op_generic!(
 );
 
 create_op_generic!(
+    max,
+    |a, b| {
+        crate::utils::symbols::scalar_op!(a, b,
+            [l, r] = { std::cmp::max(*l, *r) }; { std::cmp::max(l, *r) }; { std::cmp::max(*l, r) };
+        )
+        .map(List::Integers)
+    },
+    {
+        let mut a = a;
+        let mut b = b;
+        crate::utils::symbols::scalar_op!(a, b,
+            [l, r] = { std::cmp::max(*l, *r) }; { std::cmp::max(l, *r) }; { std::cmp::max(*l, r) };
+        )
+        .map(List::Doubles)
+    },
+    Ok(a.max(b)),
+    Ok(Ord::max(a, b)),
+    {
+        let hi = (a as i64).max(b as i64);
+        Ok(hi as u8)
+    },
+    true
+);
+
+create_op_generic!(
+    min,
+    |a, b| {
+        crate::utils::symbols::scalar_op!(a, b,
+            [l, r] = { std::cmp::min(*l, *r) }; { std::cmp::min(l, *r) }; { std::cmp::min(*l, r) };
+        )
+        .map(List::Integers)
+    },
+    {
+        let mut a = a;
+        let mut b = b;
+        crate::utils::symbols::scalar_op!(a, b,
+            [l, r] = { std::cmp::min(*l, *r) }; { std::cmp::min(l, *r) }; { std::cmp::min(*l, r) };
+        )
+        .map(List::Doubles)
+    },
+    Ok(a.min(b)),
+    Ok(Ord::min(a, b)),
+    {
+        let hi = (a as i64).min(b as i64);
+        Ok(hi as u8)
+    },
+    true
+);
+
+create_op_generic!(
     pow,
     |a, b| {
         let mut a = a.cast_f64().unwrap();

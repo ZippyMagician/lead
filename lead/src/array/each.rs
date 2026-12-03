@@ -123,6 +123,8 @@ pub fn reduce(f: &Function, a: Type, o: &Opts) -> Status<Type> {
                 (_, Symbol::Percent) => return reduce_op!(a, arith::div),
                 (b'B', Symbol::Pipe) => return Ok(reduce_op_bools(a, |a, b| a || b, |n| n)),
                 (_, Symbol::Pipe) => return reduce_op!(a, arith::rem),
+                (_, Symbol::RightArrowDot) => return reduce_op!(a, arith::max),
+                (_, Symbol::LeftArrowDot) => return reduce_op!(a, arith::min),
                 (_, Symbol::Comma) => return f.monadic_call(Type::List(a))?.to_list(),
                 (_, Symbol::LeftBracket) => return Ok(a.sliced(0, 1, &[1])),
                 (_, Symbol::RightBracket) => return Ok(a.sliced(a.len() - 1, a.len(), &[1])),
@@ -148,8 +150,10 @@ pub fn reduce(f: &Function, a: Type, o: &Opts) -> Status<Type> {
             match s {
                 Symbol::LeftArrow => return Ok(Array::scalar(items.next().unwrap().cmp(&acc) == Ordering::Less)),
                 Symbol::LeftArrowColon => return Ok(Array::scalar(items.next().unwrap().cmp(&acc) != Ordering::Greater)),
+                Symbol::LeftArrowDot => return Ok(items.next().unwrap().min(acc)),
                 Symbol::RightArrow => return Ok(Array::scalar(items.next().unwrap().cmp(&acc) == Ordering::Greater)),
                 Symbol::RightArrowColon => return Ok(Array::scalar(items.next().unwrap().cmp(&acc) != Ordering::Less)),
+                Symbol::RightArrowDot => return Ok(items.next().unwrap().max(acc)),
                 Symbol::Equal => return Ok(Array::scalar(items.next().unwrap().eq(&acc))),
                 _ => return f.dyadic_call(items.next().unwrap().into(), acc.into())?.to_list(),
             }
@@ -163,7 +167,9 @@ pub fn reduce(f: &Function, a: Type, o: &Opts) -> Status<Type> {
             Symbol::Dash, arith::sub::typed_op;
             Symbol::Star, arith::mul::typed_op;
             Symbol::Percent, arith::div::typed_op;
-            Symbol::Pipe, arith::rem::typed_op
+            Symbol::Pipe, arith::rem::typed_op;
+            Symbol::RightArrowDot, arith::max::typed_op;
+            Symbol::LeftArrowDot, arith::min::typed_op
         };
 
         if let Some(Symbol::LeftBracket) = &f.s {

@@ -57,10 +57,14 @@ pub enum Symbol {
     LeftArrow,
     /// `<:`
     LeftArrowColon,
+    /// `<.`
+    LeftArrowDot,
     /// `>`
     RightArrow,
     /// `>:`
     RightArrowColon,
+    /// `>.`
+    RightArrowDot,
     /// `^`
     Caret,
     /// `$`
@@ -700,6 +704,30 @@ pub(crate) fn lte(a: List, b: List, o: &Opts) -> Status<List> {
     ord::lte(a, b, o)
 }
 
+// leftarrowdotm | <. | 0 | Floor
+pub(super) fn floor(a: List, _: &Opts) -> Status<List> {
+    match a {
+        Boxes(b) => {
+            cold_path();
+            err!(Box)
+        }
+        Doubles(mut l) => {
+            for_0!(l; [v] = v.floor());
+            Ok(Doubles(l))
+        }
+        list => Ok(list),
+    }
+}
+
+// leftarrowdotd | -. | 0, 0 | Min
+pub(super) fn min(a: List, b: List, o: &Opts) -> Status<List> {
+    if utils::unlikely(o.rd != [0, 0]) {
+        return maybe_apply!([within] o, a, b, Ok(std::cmp::min(a, b)));
+    }
+
+    min::generic_op(a, b)
+}
+
 // rightarrowm | > | 99 | Unbox / First
 pub(crate) fn unbox(a: Type, o: &Opts) -> Status<Type> {
     let mut a = a.to_list()?;
@@ -752,6 +780,30 @@ pub(crate) fn gradedown(a: List, o: &Opts) -> Status<List> {
 // rightarrowcolond | >: | 0, 0 | GTE
 pub(crate) fn gte(a: List, b: List, o: &Opts) -> Status<List> {
     ord::gte(a, b, o)
+}
+
+// rightarrowdotm | >. | 0 | Ceil
+pub(super) fn ceil(a: List, _: &Opts) -> Status<List> {
+    match a {
+        Boxes(b) => {
+            cold_path();
+            err!(Box)
+        }
+        Doubles(mut l) => {
+            for_0!(l; [v] = v.ceil());
+            Ok(Doubles(l))
+        }
+        list => Ok(list),
+    }
+}
+
+// rightarrowdotd | >. | 0, 0 | Max
+pub(super) fn max(a: List, b: List, o: &Opts) -> Status<List> {
+    if utils::unlikely(o.rd != [0, 0]) {
+        return maybe_apply!([within] o, a, b, Ok(std::cmp::max(a, b)));
+    }
+
+    max::generic_op(a, b)
 }
 
 // caretm | ^ | 0 | Exponential

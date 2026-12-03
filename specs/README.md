@@ -223,8 +223,10 @@ Partial trains, of course, support constants within them too.
 |  ```!``` |  Factorial |   0  |Binomial / \`X: Map / \`: Find / Join|0 0|Construct map from key/values, find keys in map, join 2 maps|
 |  ```<``` |    Box     |  99  |   Less Than  |  0 0  |       |
 | ```<:``` |  Grade Up  |  99  |      LTE     |  0 0  |e.g.: `(-:]+/&~<:~&:floor 0 _1-:&+#)` finds median|
+| ```<.``` |    Floor   |   0  |      Min     |  0 0  |See notes of `>.`|
 |  ```>``` |   Unbox    |  99  | Greater Than |  0 0  |       |
 | ```>:``` |  Grade Down|  99  |      GTE     |  0 0  |`sdown:~&:>:`|
+| ```>.``` |    Ceil    |   0  |     Max      |  0 0  |Unlike arithmetic ops, will take different ranks|
 |  ```^``` |     Exp    |   0  |    Pow       |  0 0  |(dyad): args swapped|
 |  ```$``` |    Shape   |  99  |    Reshape   | 1 99  |       |
 |  ```[``` |  Identity  |  99  |     Left     | 99 99 |       |
