@@ -390,9 +390,8 @@ pub(crate) fn table(f: &Function, a: Type, b: Type, o: &Opts) -> Status<Type> {
                     std::hint::cold_path();
                     boxit = true;
                 } else if !boxit
-                    && (unsafe { res.as_list_unchecked() }.get_type() == b'X'
-                        || unsafe { res.as_list_unchecked() }.get_type()
-                            != unsafe { v.last().unwrap().as_list_unchecked() }.get_type())
+                    && (unsafe { res.as_list_unchecked() }.get_type()
+                        != unsafe { v.last().unwrap().as_list_unchecked() }.get_type())
                 {
                     std::hint::cold_path();
                     boxit = true;
