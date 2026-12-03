@@ -281,25 +281,12 @@ It is calculated as:
 6. `(40<) 128` ⇒ `1`
 7. `128`
 ## Library Builtins
-TODO. Old(er):
-
-    DS. Matrix multiplication
-    mmu:+/&*&:=@1 2@2
-
-    DS. Monadic binary encode ('#:')
-    enc:{{(y):(x,`2|y)v 0!`y%2)x}}@1 0&`E.
-
-    DS. Join list of strings on separator
-    jn:' '&:{{>(<[,x,])@>/y}}
-
-    DS. Maximum
-    max:{{(0>y-x):x)y}}@0
-
-    DS. Minimum
-    min:{{(0>y-x):y)x}}@0
-
-    DS. Binary Encode+ (from ayr.js)
-    ENC::(0&#,>&[)"&:(-`"&:(max/)#&>")@1#:
+TODO. Some basic standard library features are provided by me, and baked into the binary.
+    
+    []import 'std'
+    []import 'math'
+    []import 'str'
+As I think of useful features, I'll throw them in. Some of the current functions will probably become symbols
 
 ## FFI
 lead supports a rudimentary FFI interop with C. Link C files with the provided `ffi/liblead.h`. For example,

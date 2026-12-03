@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::fmt::{self, Debug};
@@ -199,7 +200,14 @@ impl Internals {
             // Import file from within lead's path
             b"import" => {
                 let name = format!("{}", a.to_list()?);
-                let contents = std::fs::read_to_string(&name).map_err(|_| Error::Scope)?;
+                let contents = 'c: {
+                    for (file, contents) in crate::IMPORTS {
+                        if file == name {
+                            break 'c Cow::Borrowed(contents);
+                        }
+                    }
+                    Cow::Owned(std::fs::read_to_string(&name).map_err(|_| Error::Scope)?)
+                };
                 let scope = new_scope();
                 let mut l = crate::lex::Lexer::new(&contents);
                 l.tokenize()?;
