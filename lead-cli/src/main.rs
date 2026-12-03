@@ -216,6 +216,8 @@ fn main() -> Res {
         let mut rl = Editor::<hl::LeadHighlighter, _>::with_default(config)?;
         rl.bind_sequence(KeyEvent::alt('n'), Cmd::HistorySearchForward);
         rl.bind_sequence(KeyEvent::alt('p'), Cmd::HistorySearchBackward);
+        rl.bind_sequence(KeyEvent(KeyCode::Up, Modifiers::ALT), Cmd::PreviousHistory);
+        rl.bind_sequence(KeyEvent(KeyCode::Down, Modifiers::ALT), Cmd::NextHistory);
 
         rl.bind_sequence(KeyEvent(KeyCode::Tab, Modifiers::NONE), Cmd::Insert(1, "\t".to_string()));
         rl.bind_sequence(KeyEvent::ctrl('n'), Cmd::Insert(1, "\n".to_string()));
@@ -229,6 +231,8 @@ fn main() -> Res {
                     println!("CLI wraps standard readline keybinds, as well as:");
                     println!("  <Alt-N>       Search history -- fwd");
                     println!("  <Alt-P>       Search history -- back");
+                    println!("  <Alt-Up>      Move back through history");
+                    println!("  <Alt-Down>    Move forward through history");
                     println!("  <Ctrl-N>      Insert literal newline");
                     println!("See specs/README.md for language overview");
                     println!("History file location: {:?}", args.history);
