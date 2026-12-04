@@ -46,6 +46,6 @@ map.('b')    -- 'second'
 - [x] Maps
 - [ ] Support variadic accessors?
 - [x] Accessors
-- [ ] FFI to general C ABI
+- [x] FFI to general C ABI
 - [ ] More internal capabilities
 

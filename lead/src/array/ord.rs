@@ -326,25 +326,25 @@ impl_numeric_ordering!([bool] u8, i64);
 impl_box_ordering![bool, u8, i64, OrderedFloat<f64>];
 
 macro_rules! impl_symbol_ordering {
-    ($name:ident, $($t:tt)*) => {
+    ($op:expr, $name:ident, $($t:tt)*) => {
         pub(crate) fn $name(a: List, b: List, o: &Opts) -> Status<List> {
             use List::*;
             if o.rd == [0, 0] {
                 match (a, b) {
                     (Integers(a), Integers(b)) => {
-                        scalar_map!(a, b,
+                        scalar_map!($op, a, b,
                             [l, r] = { *l $($t)* *r }; { r $($t)* *l }; { *l $($t)* r };
                         )
                         .map(List::Booleans)
                     }
                     (Doubles(a), Doubles(b)) => {
-                        scalar_map!(a, b,
+                        scalar_map!($op, a, b,
                             [l, r] = { *l $($t)* *r }; { r $($t)* *l }; { *l $($t)* r };
                         )
                         .map(List::Booleans)
                     }
                     (String(a), String(b)) => {
-                        scalar_map!(a, b,
+                        scalar_map!($op, a, b,
                             [l, r] = { *l $($t)* *r }; { r $($t)* *l }; { *l $($t)* r };
                         )
                         .map(List::Booleans)
@@ -358,8 +358,8 @@ macro_rules! impl_symbol_ordering {
     };
 }
 
-impl_symbol_ordering!(lt, <);
-impl_symbol_ordering!(lte, <=);
-impl_symbol_ordering!(gt, >);
-impl_symbol_ordering!(gte, >=);
-impl_symbol_ordering!(eq, ==);
+impl_symbol_ordering!("<", lt, <);
+impl_symbol_ordering!("<:", lte, <=);
+impl_symbol_ordering!(">", gt, >);
+impl_symbol_ordering!(">:", gte, >=);
+impl_symbol_ordering!("=", eq, ==);

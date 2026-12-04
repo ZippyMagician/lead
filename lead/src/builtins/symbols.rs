@@ -864,7 +864,7 @@ macro_rules! calc_shape {
             }
             i.map_or(Ok(()), |i| {
                 if $b.len() % prod != 0 {
-                    err!(Domain)
+                    err!(Rank, "(sh $) cannot be inferred")
                 } else {
                     rank[i] = $b.len() / prod;
                     Ok(())

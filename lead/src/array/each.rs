@@ -19,7 +19,7 @@ use smallvec::{SmallVec, smallvec};
 pub unsafe fn scalar_xor(a: List, b: List) -> Status<List> {
     let mut a = unsafe { a.arrayb_unchecked() };
     let mut b = unsafe { b.arrayb_unchecked() };
-    scalar_op!(a, b,
+    scalar_op!("[`B] +:", a, b,
         [l, r] = { *l ^ *r }; { *r ^ l }; { *l ^ r };
     )
     .map(List::Booleans)
@@ -30,7 +30,7 @@ pub unsafe fn scalar_xor(a: List, b: List) -> Status<List> {
 pub unsafe fn scalar_and(a: List, b: List) -> Status<List> {
     let mut a = unsafe { a.arrayb_unchecked() };
     let mut b = unsafe { b.arrayb_unchecked() };
-    scalar_op!(a, b,
+    scalar_op!("[`B] *", a, b,
         [l, r] = { *l && *r }; { *r && l }; { *l && r };
     )
     .map(List::Booleans)
@@ -41,7 +41,7 @@ pub unsafe fn scalar_and(a: List, b: List) -> Status<List> {
 pub unsafe fn scalar_or(a: List, b: List) -> Status<List> {
     let mut a = unsafe { a.arrayb_unchecked() };
     let mut b = unsafe { b.arrayb_unchecked() };
-    scalar_op!(a, b,
+    scalar_op!("[`B] |", a, b,
         [l, r] = { *l || *r }; { *r || l }; { *l || r };
     )
     .map(List::Booleans)
@@ -543,7 +543,7 @@ pub fn each_atom_dyad(f: &Function, a: Type, b: Type, o: &Opts) -> Status<Type> 
         if a_maps && a.len() % b.len() != 0
             || !a_maps && b.len() % a.len() != 0
         {
-            return err!(Domain);
+            return err!(Rank, "dyadic \":");
         }
 
         let trailing;

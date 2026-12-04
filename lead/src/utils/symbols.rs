@@ -200,20 +200,20 @@ macro_rules! maybe_apply {
 pub(crate) use maybe_apply;
 
 macro_rules! scalar_op {
-    ($a:ident, $b:ident, $d:ident) => {
-        scalar_op!($a, $b,
+    ($op:expr, $a:ident, $b:ident, $d:ident) => {
+        scalar_op!($op, $a, $b,
             [l, r] = { l.$d(*r) }; { l.$d(*r) }; { l.$d(r) };
         )
     };
 
-    ($a:ident, $b:ident, [$l:ident, $r:ident] = $bl:block) => {
-        scalar_op!($a, $b, [$l, $r] = $bl; $bl; $bl;)
+    ($op:expr, $a:ident, $b:ident, [$l:ident, $r:ident] = $bl:block) => {
+        scalar_op!($op, $a, $b, [$l, $r] = $bl; $bl; $bl;)
     };
 
     // e1: L is &mut S, R is &S.
     // e2: L is S, R is &mut S
     // e3: L is &mut S, R is S
-    ($a:ident, $b:ident, [$l:ident, $r:ident] = $e1:block; $e2:block; $e3:block;) => {
+    ($op:expr, $a:ident, $b:ident, [$l:ident, $r:ident] = $e1:block; $e2:block; $e3:block;) => {
         if $a.len() == $b.len() {
             let values = $a.list_mut();
             for ($l, $r) in values.iter_mut().zip($b.list()) {
@@ -253,13 +253,13 @@ macro_rules! scalar_op {
             }
             Ok($b)
         } else {
-            err!(Domain)
+            err!(Rank, concat!("dyadic ", $op))
         }
     };
 }
 
 macro_rules! scalar_map {
-    ($a:ident, $b:ident, [$l:ident, $r:ident] = $e1:block; $e2:block; $e3:block;) => {
+    ($op:expr, $a:ident, $b:ident, [$l:ident, $r:ident] = $e1:block; $e2:block; $e3:block;) => {
         if $a.len() == $b.len() {
             let values = $a.list();
             let rank = if $a.dims() >= $b.dims() { $a.rank() } else { $b.rank() };
@@ -303,7 +303,7 @@ macro_rules! scalar_map {
                 Array::alloc_iter_inner(rank, m.iter().zip(o.iter().cycle()).map(|($r, $l)| $e1))
             }
         } else {
-            err!(Domain)
+            err!(Rank, concat!("dyadic ", $op))
         }
     };
 }

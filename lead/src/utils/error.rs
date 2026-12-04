@@ -10,6 +10,7 @@ pub enum Error {
     MemoryFault(Cow<'static, str>),
     Syntax(Cow<'static, str>),
     Domain,
+    Rank(Cow<'static, str>),
     Argument,
     Scope,
     Box,
@@ -56,6 +57,7 @@ impl Display for Error {
             ValueS(s) => write!(f, "VALUE [4]: {s}"),
             Argument => write!(f, "ARG [5]"),
             Scope => write!(f, "SCOPE [6]"),
+            Rank(s) => write!(f, "RANK [7]: {s}"),
             Internal(s) => write!(f, "INTERNAL [-1]: {s}"),
         }
     }

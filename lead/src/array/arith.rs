@@ -9,13 +9,13 @@ use num_traits::{One, Zero};
 use ordered_float::{Float, OrderedFloat};
 
 macro_rules! create_op_typed {
-    ($t1:ty, $t2:ty, $t3:ty, $name:ident, $name2:ident, $mac:ident, |$a:ident, $b:ident| $body:block) => {
+    ($orig:ident, $t1:ty, $t2:ty, $t3:ty, $name:ident, $name2:ident, $mac:ident, |$a:ident, $b:ident| $body:block) => {
         #[inline(always)]
         pub fn $name($a: $t1, $b: $t2) -> $t3 {
             if $a.len() >= $b.len() {
                 if $a.len() % $b.len() != 0 {
                     std::hint::cold_path();
-                    return err!(Domain);
+                    return err!(Rank, concat!("for arithmetic operation: '", stringify!($orig), "'"));
                 }
                 let rank = $a.rank();
                 $mac!($b, |it| unsafe {
@@ -28,7 +28,7 @@ macro_rules! create_op_typed {
             } else {
                 if $b.len() % $a.len() != 0 {
                     std::hint::cold_path();
-                    return err!(Domain);
+                    return err!(Rank, concat!("for arithmetic operation: '", stringify!($orig), "'"));
                 }
                 let rank = $b.rank();
                 $mac!($b, |it| unsafe {
@@ -47,7 +47,7 @@ macro_rules! create_op_typed {
             if $a.len() >= $b.len() {
                 if $a.len() % $b.len() != 0 {
                     std::hint::cold_path();
-                    return err!(Domain);
+                    return err!(Rank, concat!("for arithmetic operation: '", stringify!($orig), "'"));
                 }
                 let rank = $a.rank();
                 $mac!($a, |it| unsafe {
@@ -60,7 +60,7 @@ macro_rules! create_op_typed {
             } else {
                 if $b.len() % $a.len() != 0 {
                     std::hint::cold_path();
-                    return err!(Domain);
+                    return err!(Rank, concat!("for arithmetic operation: '", stringify!($orig), "'"));
                 }
                 let rank = $b.rank();
                 $mac!($a, |it| unsafe {
@@ -76,7 +76,7 @@ macro_rules! create_op_typed {
 }
 
 macro_rules! maybe_expand {
-    (true, |$a:ident, $b:ident| $alli:expr, $allf:expr, $opi:expr, $opf:expr, $opc:expr) => {
+    ($orig:ident, true, |$a:ident, $b:ident| $alli:expr, $allf:expr, $opi:expr, $opf:expr, $opc:expr) => {
         pub fn int_op($a: i64, $b: i64) -> Status<i64> {
             $opi
         }
@@ -108,7 +108,7 @@ macro_rules! maybe_expand {
                     if $a.len() > $b.len() {
                         if $a.len() % $b.len() != 0 {
                             std::hint::cold_path();
-                            return err!(Domain);
+                            return err!(Rank, concat!("for arithmetic operation: '", stringify!($orig), "'"));
                         }
 
                         Array::try_alloc_iter(
@@ -126,7 +126,7 @@ macro_rules! maybe_expand {
                     } else {
                         if $b.len() % $a.len() != 0 {
                             std::hint::cold_path();
-                            return err!(Domain);
+                            return err!(Rank, concat!("for arithmetic operation: '", stringify!($orig), "'"));
                         }
 
                         Array::try_alloc_iter(
@@ -141,7 +141,7 @@ macro_rules! maybe_expand {
         }
     };
 
-    (false, |$a:ident, $b:ident| $alli:expr, $allf:expr, $opi:expr, $opf:expr, $opc:expr) => {};
+    ($orig:ident, false, |$a:ident, $b:ident| $alli:expr, $allf:expr, $opi:expr, $opf:expr, $opc:expr) => {};
 }
 
 macro_rules! create_op_generic {
@@ -162,6 +162,7 @@ macro_rules! create_op_generic {
             type Fl = OrderedFloat<f64>;
 
             create_op_typed!(
+                $name,
                 Array<Fl>,
                 List,
                 Status<List>,
@@ -171,6 +172,7 @@ macro_rules! create_op_generic {
                 |$a, $b| { $opf }
             );
             create_op_typed!(
+                $name,
                 Array<u8>,
                 List,
                 Status<List>,
@@ -180,7 +182,7 @@ macro_rules! create_op_generic {
                 |$a, $b| { $opc }
             );
 
-            maybe_expand!($cond, |$a, $b| $alli, $allf, $opi, $opf, $opc);
+            maybe_expand!($name, $cond, |$a, $b| $alli, $allf, $opi, $opf, $opc);
 
             #[inline]
             pub fn generic_op($a: List, $b: List) -> Status<List> {
@@ -288,7 +290,7 @@ create_op_generic!(
 create_op_generic!(
     max,
     |a, b| {
-        crate::utils::symbols::scalar_op!(a, b,
+        crate::utils::symbols::scalar_op!("[`I] >.", a, b,
             [l, r] = { std::cmp::max(*l, *r) }; { std::cmp::max(l, *r) }; { std::cmp::max(*l, r) };
         )
         .map(List::Integers)
@@ -296,7 +298,7 @@ create_op_generic!(
     {
         let mut a = a;
         let mut b = b;
-        crate::utils::symbols::scalar_op!(a, b,
+        crate::utils::symbols::scalar_op!("[`F] >.", a, b,
             [l, r] = { std::cmp::max(*l, *r) }; { std::cmp::max(l, *r) }; { std::cmp::max(*l, r) };
         )
         .map(List::Doubles)
@@ -313,7 +315,7 @@ create_op_generic!(
 create_op_generic!(
     min,
     |a, b| {
-        crate::utils::symbols::scalar_op!(a, b,
+        crate::utils::symbols::scalar_op!("[`I] <.", a, b,
             [l, r] = { std::cmp::min(*l, *r) }; { std::cmp::min(l, *r) }; { std::cmp::min(*l, r) };
         )
         .map(List::Integers)
@@ -321,7 +323,7 @@ create_op_generic!(
     {
         let mut a = a;
         let mut b = b;
-        crate::utils::symbols::scalar_op!(a, b,
+        crate::utils::symbols::scalar_op!("[`F] <.", a, b,
             [l, r] = { std::cmp::min(*l, *r) }; { std::cmp::min(l, *r) }; { std::cmp::min(*l, r) };
         )
         .map(List::Doubles)
@@ -340,7 +342,7 @@ create_op_generic!(
     |a, b| {
         let mut a = a.cast_f64().unwrap();
         let mut b = b.cast_f64().unwrap();
-        crate::utils::symbols::scalar_op!(a, b,
+        crate::utils::symbols::scalar_op!("[`I] ^", a, b,
             [l, r] = { l.powf(*r) }; { l.powf(*r) }; { l.powf(r) };
         )
         .map(List::Doubles)
@@ -348,7 +350,7 @@ create_op_generic!(
     {
         let mut a = a;
         let mut b = b;
-        crate::utils::symbols::scalar_op!(a, b,
+        crate::utils::symbols::scalar_op!("[`F] ^", a, b,
             [l, r] = { l.powf(*r) }; { l.powf(*r) }; { l.powf(r) };
         )
         .map(List::Doubles)
@@ -438,13 +440,13 @@ create_op_generic!(
 create_op_generic!(
     binom,
     |a, b| {
-        crate::utils::symbols::scalar_op!(a, b,
+        crate::utils::symbols::scalar_op!("[`I] !", a, b,
             [l, r] = { binom_i64(*l, *r) }; { binom_i64(l, *r) }; { binom_i64(*l, r) };
         )
         .map(List::Integers)
     },
     {
-        crate::utils::symbols::scalar_op!(a, b,
+        crate::utils::symbols::scalar_op!("[`F] !", a, b,
             [l, r] = { binom_f64(*l, *r) }; { binom_f64(l, *r) }; { binom_f64(*l, r) };
         )
         .map(List::Doubles)
@@ -557,7 +559,7 @@ macro_rules! impl_self_ops {
         impl $tr for Array<$t> {
             type Output = $crate::utils::error::Status<Array<$t>>;
             fn $name(mut self, mut rhs: Self) -> Self::Output {
-                scalar_op!(self, rhs, $fn)
+                scalar_op!(concat!("general: ", stringify!(name)), self, rhs, $fn)
             }
         }
     )*};
