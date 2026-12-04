@@ -1759,14 +1759,14 @@ pub(crate) fn take(a: List, b: List, o: &Opts) -> Status<List> {
             } else {
                 with_list!(&b, |b| {
                     let fill = Array::get_fill()?;
-                    let v = build_rc(count, |v| {
+                    let v = build_rc(size, |v| {
                         v.extend(b.list());
                         for _ in 0..size - count {
                             v.push(fill);
                         }
                         Ok(())
                     })?;
-                    return Ok(List::from(Array::new(v, rank.len(), SmallVec::from_slice(rank))));
+                    return Ok(List::from(Array::new(v, 1, smallvec![size])));
                 })
             }
         }
