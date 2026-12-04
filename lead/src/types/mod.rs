@@ -52,12 +52,16 @@ impl Type {
     pub fn to_function(self, arena: Arena, scope: Scope) -> Status<Function> {
         match self {
             Self::Function(f) => Ok(f),
-            l => {
+            l if !l.is_empty() => {
                 hint::cold_path();
                 Ok(function!(
                     move |_, _, _| Ok(l.clone());
                     arena, scope
                 ))
+            }
+            _ => {
+                hint::cold_path();
+                err!(ValueS, "Coercing empty list into function")
             }
         }
     }
