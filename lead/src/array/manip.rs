@@ -21,9 +21,10 @@ pub(crate) fn concat<T: Scalar>(a: Array<T>, b: Array<T>, o: &Opts) -> Status<Ar
             let mut rank = SmallVec::from(a.rank());
             rank[0] += b.len();
             let build = build_rc(rank.iter().product(), |build| {
+                let bl = b.list();
                 for_1!(a; [r, _rk] {
                     build.extend(r);
-                    build.extend(b.list());
+                    build.extend(bl);
                 });
                 Ok(())
             })?;
@@ -32,8 +33,9 @@ pub(crate) fn concat<T: Scalar>(a: Array<T>, b: Array<T>, o: &Opts) -> Status<Ar
             let mut rank = SmallVec::from(b.rank());
             rank[0] += a.len();
             let build = build_rc(rank.iter().product(), |build| {
+                let al = a.list();
                 for_1!(b; [r, _rk] {
-                    build.extend(a.list());
+                    build.extend(al);
                     build.extend(r);
                 });
                 Ok(())
@@ -45,7 +47,7 @@ pub(crate) fn concat<T: Scalar>(a: Array<T>, b: Array<T>, o: &Opts) -> Status<Ar
             let mut r = SmallVec::from(a.rank());
             let last = r.len() - 1;
             if r[0..last].iter().zip(&b.rank()[0..last]).any(|(a, b)| a != b) {
-                return err!(Domain);
+                return err!(Rank, "dyadic ,");
             }
             r[last] += b.rank()[last];
 
@@ -59,14 +61,15 @@ pub(crate) fn concat<T: Scalar>(a: Array<T>, b: Array<T>, o: &Opts) -> Status<Ar
             let mut r = SmallVec::from(a.rank());
             let last = b.dims() - 1;
             if r[0..last].iter().zip(&b.rank()[0..last]).any(|(a, b)| a != b) {
-                return err!(Domain);
+                return err!(Rank, "dyadic ,");
             }
             r[last] += b.rank()[last];
 
             let v = build_rc(r.iter().product(), |v| {
+                let bl = b.list();
                 for_1!(a; [l, _rk] {
                     v.extend(l);
-                    v.extend(b.list());
+                    v.extend(bl);
                 });
                 Ok(())
             })?;
@@ -75,13 +78,14 @@ pub(crate) fn concat<T: Scalar>(a: Array<T>, b: Array<T>, o: &Opts) -> Status<Ar
             let mut r = SmallVec::from(b.rank());
             let last = a.dims() - 1;
             if r[0..last].iter().zip(&a.rank()[0..last]).any(|(a, b)| a != b) {
-                return err!(Domain);
+                return err!(Rank, "dyadic ,");
             }
             r[last] += a.rank()[last];
 
             let v = build_rc(r.iter().product(), |v| {
+                let al = a.list();
                 for_1!(b; [l, _rk] {
-                    v.extend(a.list());
+                    v.extend(al);
                     v.extend(l);
                 });
                 Ok(())
@@ -100,35 +104,43 @@ pub(crate) fn concat<T: Scalar>(a: Array<T>, b: Array<T>, o: &Opts) -> Status<Ar
     let size_b: usize = cb.iter().chain(&[1]).product();
 
     // Some sanity checks
-    let frame = if fa == fb {
-        fa
-    } else if fa.len() > fb.len() && fa.starts_with(fb) {
-        fa
-    } else if fb.len() > fa.len() && fb.starts_with(fa) {
-        fb
+    let trailing_a: usize = fa.iter().product();
+    let trailing_b: usize = fb.iter().product();
+    let (frame, short, long) = if trailing_a >= trailing_b { (fa, fb, fa) } else { (fb, fa, fb) };
+    let lo = trailing_a.min(trailing_b);
+    let hi = trailing_a.max(trailing_b);
+
+    let sc = fa.len() <= 1 && fb.len() <= 1;
+    let ok = if sc {
+        lo == 0 && hi == 0 || lo != 0 && hi % lo == 0
     } else {
-        return err!(Domain);
+        // NOTE: Drop for trailing_a == trailing_b && fa == fb extra cond.
+        // then something like `10 20 30 ,@0 ]2 3$~6` would be accepted
+        long.starts_with(short)
     };
+    if !ok {
+        return err!(Rank, "dyadic ,");
+    }
 
     if ad.abs_diff(bd) > 1 {
-        return err!(Domain);
+        return err!(Rank, "dyadic ,");
     }
     let r = ad.max(bd).max(1);
     let at = |c: &[usize], i: usize| c.get(i).copied().unwrap_or(1);
 
     if (0..r - 1).any(|i| at(ca, i) != at(cb, i)) {
-        return err!(Domain);
+        return err!(Rank, "dyadic ,");
     }
 
+    let al = a.list();
+    let bl = b.list();
     let v = build_rc(counter * (size_a + size_b), |v| {
-        for_n2!(ad, a, bd, b; [(l, lk), (r, rk)] {
-            if lk.is_empty() && rk.len() > 1 || rk.is_empty() && lk.len() > 1 {
-                std::hint::cold_path();
-                return err!(Domain);
-            }
-            v.extend(l);
-            v.extend(r);
-        });
+        for i in 0..counter {
+            let ia = i % trailing_a;
+            let ib = i % trailing_b;
+            v.extend(&al[size_a * ia..size_a * (ia + 1)]);
+            v.extend(&bl[size_b * ib..size_b * (ib + 1)]);
+        }
         Ok(())
     })?;
 

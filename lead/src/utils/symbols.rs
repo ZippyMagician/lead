@@ -80,60 +80,62 @@ macro_rules! for_n2 {
             let size_b = $b.rank()[0..$n2].iter().product();
             let tail_b = $b.rank()[$n2..].iter().product();
 
+            let al = $a.list();
+            let bl = $b.list();
             if tail_a == tail_b {
                 let $lr = &$a.rank()[0..$n1];
                 let $rr = &$b.rank()[0..$n2];
                 for i in 0..tail_a {
-                    let $l = &$a.list()[i * size_a..i * size_a + size_a];
-                    let $r = &$b.list()[i * size_b..i * size_b + size_b];
+                    let $l = &al[i * size_a..i * size_a + size_a];
+                    let $r = &bl[i * size_b..i * size_b + size_b];
                     {
                         $bl
                     };
                 }
             } else if tail_a == 0 {
-                let $l = $a.list();
+                let $l = al;
                 let $lr = $a.rank();
                 let $rr = &$b.rank()[0..$n2];
                 for i in 0..tail_b {
-                    let $r = &$b.list()[i * size_b..i * size_b + size_b];
+                    let $r = &bl[i * size_b..i * size_b + size_b];
                     {
                         $bl
                     };
                 }
             } else if tail_b == 0 {
-                let $r = $b.list();
+                let $r = bl;
                 let $lr = &$a.rank()[0..$n1];
                 let $rr = $b.rank();
                 for i in 0..tail_a {
-                    let $l = &$a.list()[i * size_a..i * size_a + size_a];
+                    let $l = &al[i * size_a..i * size_a + size_a];
                     {
                         $bl
                     };
                 }
             } else if tail_a % tail_b == 0 {
-                let mut bucket = $b.list().chunks_exact(size_b).cycle();
+                let mut bucket = bl.chunks_exact(size_b).cycle();
                 let $lr = &$a.rank()[0..$n1];
                 let $rr = &$b.rank()[0..$n2];
                 for i in 0..tail_a {
-                    let $l = &$a.list()[i * size_a..i * size_a + size_a];
+                    let $l = &al[i * size_a..i * size_a + size_a];
                     let $r = bucket.next().unwrap();
                     {
                         $bl
                     };
                 }
             } else if tail_b % tail_a == 0 {
-                let mut bucket = $a.list().chunks_exact(size_a).cycle();
+                let mut bucket = al.chunks_exact(size_a).cycle();
                 let $lr = &$a.rank()[0..$n1];
                 let $rr = &$b.rank()[0..$n2];
                 for i in 0..tail_b {
-                    let $r = &$b.list()[i * size_b..i * size_b + size_b];
+                    let $r = &bl[i * size_b..i * size_b + size_b];
                     let $l = bucket.next().unwrap();
                     {
                         $bl
                     };
                 }
             } else {
-                return $crate::err!(Domain);
+                return $crate::err!(Rank, "somewhere oooo");
             }
         }
     };
