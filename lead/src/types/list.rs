@@ -763,9 +763,14 @@ impl Display for Array<Boxed> {
             let mut formatted = Vec::with_capacity(self.len());
             let mut strings: Vec<Vec<&str>> = Vec::with_capacity(self.len());
 
-            let mut x = 0;
-            let mut y = 1;
-            for b in self.list().iter() {
+            let cols = self.rank()[0];
+            unsafe {
+                std::hint::assert_unchecked(self.len() % cols == 0);
+            }
+            let rows = self.len() / cols;
+
+            let mut xs = vec![0; cols];
+            for (i, b) in self.list().iter().enumerate() {
                 // SAFETY: See `<Boxed as Display>::fmt`
                 if b.is_null() {
                     err!(MemoryFault, "Lost Box"; !);
@@ -774,8 +779,8 @@ impl Display for Array<Boxed> {
                 let fm;
                 fm = push_and_get(&mut formatted, format!("{}", b.unbox()));
                 // Oh rust strs, how you fuck with me
-                x = usize::max(
-                    x,
+                xs[i % cols] = usize::max(
+                    xs[i % cols],
                     fm.chars()
                         .zip(0..)
                         .find(|(c, _)| *c == '\n')
@@ -783,16 +788,15 @@ impl Display for Array<Boxed> {
                 );
                 strings.push(fm.trim_end_matches('\n').split('\n').collect());
             }
-            for ys in strings.iter() {
-                y = usize::max(y, ys.len());
+            let mut ys = Vec::with_capacity(rows);
+            for line in strings.chunks_exact(cols) {
+                let mut y = 1;
+                for bx in line {
+                    y = usize::max(y, bx.len());
+                }
+                ys.push(y);
             }
 
-            let cols = self.rank()[0];
-            unsafe {
-                std::hint::assert_unchecked(self.len() % cols == 0);
-            }
-
-            let rows = self.len() / cols;
             // Collect to list of words, each list of lines
             // Converto to list of constructed lines
             // Write to formatter
@@ -801,23 +805,26 @@ impl Display for Array<Boxed> {
             let strings = (0..)
                 .zip(strings.into_iter())
                 .map(|(i, elements)| {
+                    // i % cols == col
+                    // i / cols == row
                     if i % cols == 0 {
                         v = vmask(i / cols, rows);
                     }
                     m = v | hmask(i % cols, cols);
-                    Ok((m, display_boxed_lines(elements, Some(x), Some(y), m)?))
+                    Ok((m, display_boxed_lines(elements, Some(xs[i % cols]), Some(ys[i / cols]), m)?))
                 })
                 .collect::<Result<Vec<(u8, Vec<String>)>, fmt::Error>>()?;
+            let x_sum: usize = xs.iter().sum();
             for row in 0..rows {
-                let mut line = String::with_capacity(((x + 4) * cols + 1) * (y + 2));
-                for j in usize::from(row != 0)..y + 2 {
+                let mut line = String::with_capacity(((x_sum + 4) * cols + 1) * (ys[row] + 2));
+                for j in usize::from(row != 0)..ys[row] + 2 {
                     for i in 0..cols {
                         let string = &strings[row * cols + i];
                         let l = &string.1[j];
                         let off = l.chars().next().unwrap().len_utf8();
                         line.push_str(&l[usize::from(i != 0) * off..]);
                     }
-                    if row + 1 != rows || j != y + 1 {
+                    if row + 1 != rows || j != ys[row] + 1 {
                         line.push('\n');
                     }
                 }
