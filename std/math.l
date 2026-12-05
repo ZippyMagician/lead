@@ -6,3 +6,5 @@ gcd:{{
     (*/0=y):+x
     y v y|x
 }}
+-- Scalar encoding
+encN::(]#0|\&<)($`&:{#:])

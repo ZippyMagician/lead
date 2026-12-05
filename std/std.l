@@ -1,4 +1,4 @@
--- Use monadic #:
+-- Old: Use monadic #:
 enc:()&{{(*/0=,y):x)(x,`2|y)v y%2}}@=@1
 -- Identity matrix
 id:=\`~
