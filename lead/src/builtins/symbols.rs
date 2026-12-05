@@ -967,7 +967,7 @@ pub(super) fn right(a: Type, b: Type, o: &Opts) -> Status<Type> {
 
 // questionm | ? | 99 | Dedup sieve
 pub(super) fn dedup_sieve(a: List, o: &Opts) -> Status<List> {
-    if o.rm == 0 {
+    if o.rm == 0 || a.dims() == 1 {
         with_list!(a, |a| {
             let mut m = HashSet::new();
             let it = a
@@ -985,20 +985,34 @@ pub(super) fn dedup_sieve(a: List, o: &Opts) -> Status<List> {
             Ok(List::from(Array::new(it, 1, smallvec![m.len()])))
         })
     } else {
-        let rank: SmallVec<[usize; 4]> = SmallVec::from(a.rank());
-        let ldims = usize::min(o.rm as usize, usize::max(a.dims(), 1) - 1);
-        let runs = a.ranked(ldims)?;
-        let mut m = HashSet::new();
-        let mut new = Vec::with_capacity(runs.len());
-        for l in runs.into_iter() {
-            if m.contains(&l) {
-                continue;
+        with_list!(a, |a| {
+            let rank = a.rank();
+            let ldims = usize::min(o.rm as usize, usize::max(a.dims(), 1) - 1);
+            let runs = a.ranked(ldims)?;
+            let mut m = HashSet::new();
+            let mut is = Vec::with_capacity(runs.len());
+            for (i, l) in runs.iter().enumerate() {
+                if m.insert(l) {
+                    is.push(i);
+                }
             }
-            m.insert(l.clone());
-            new.push(l);
-        }
+            let rc = build_rc(
+                m.len() * &rank[..ldims].iter().chain(std::iter::once(&1)).product::<usize>(),
+                |v| {
+                    for l in is {
+                        v.extend(runs[l].list());
+                    }
+                    Ok(())
+                },
+            )?;
 
-        List::unranked(&o.a, rank.len(), &rank[..ldims], new)
+            let mut rank = SmallVec::from_slice(&rank[..ldims]);
+            if rank.is_empty() {
+                rank.push(1);
+            }
+            rank.push(m.len());
+            Ok(List::from(Array::new(rc, a.dims(), rank)))
+        })
     }
 }
 
