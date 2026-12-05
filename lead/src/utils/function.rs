@@ -72,6 +72,14 @@ pub fn apply_loosed<T>(arena: &Arena, a: List, b: List, r: [u8; 2], f: T) -> Sta
 where
     T: Fn(List, List) -> Status<List>,
 {
+    if a.is_empty() {
+        std::hint::cold_path();
+        return Ok(b);
+    } else if b.is_empty() {
+        std::hint::cold_path();
+        return Ok(a);
+    }
+
     let left = a.ranked(r[0] as usize)?;
     let right = b.ranked(r[1] as usize)?;
     let no_swap = left.len() >= right.len();

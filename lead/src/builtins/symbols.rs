@@ -1598,7 +1598,9 @@ pub(crate) fn enc(a: List, b: List, o: &Opts) -> Status<List> {
             })?;
 
             let mut rank = smallvec![digits.len()];
-            rank.extend_from_slice(b.rank());
+            if !b.is_scalar() {
+                rank.extend_from_slice(b.rank());
+            }
             Ok(Doubles(Array::new(rc, rank.len(), rank)))
         })
     })
