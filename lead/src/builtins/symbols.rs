@@ -1847,6 +1847,10 @@ pub(crate) fn dec(a: List, o: &Opts) -> Status<List> {
 
 // rightcurlyd | } | 1, 99 | Drop
 pub(crate) fn drop(a: List, b: List, o: &Opts) -> Status<List> {
+    if a.is_empty() || b.is_empty() {
+        cold_path();
+        return Ok(b);
+    }
     let nums = iter_ints!(a, |it| it.collect::<Vec<i64>>());
     let mut rank: SmallVec<[usize; INLINE_SIZE]> = SmallVec::from_slice(b.rank());
     let sizes = std::iter::once(1)
