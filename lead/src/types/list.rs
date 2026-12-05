@@ -358,6 +358,7 @@ impl List {
         }
 
         let mut box_it = false;
+        let is_empty = lists[0].is_empty();
         let rank = lists[0].rank();
         let t = lists[0].get_type();
         for list in lists.iter().skip(1) {
@@ -375,6 +376,9 @@ impl List {
                 )
                 .map(List::Boxes)
             }
+        } else if is_empty {
+            std::hint::cold_path();
+            return Ok(List::Integers(Array::<i64>::empty()));
         } else {
             let mut rank: SmallVec<[usize; INLINE_SIZE]> =
                 if eq_rank(rank, &[1]) { smallvec![] } else { rank.into() };
@@ -433,6 +437,11 @@ impl List {
 
         let diff = lists[0].rank().iter().product::<usize>() * lists.len()
             / rank.iter().product::<usize>();
+
+        if diff == 0 {
+            std::hint::cold_path();
+            return Ok(List::Integers(Array::empty()));
+        }
         if diff != 1 {
             rank.push(diff);
         }
@@ -717,6 +726,10 @@ impl<T: Scalar> Array<T> {
 
         let diff = lists[0].rank().iter().product::<usize>() * lists.len()
             / rank.iter().product::<usize>();
+        if diff == 0 {
+            std::hint::cold_path();
+            return Ok(T::wrap(Array::empty()));
+        }
         if diff != 1 {
             rank.push(diff);
         }
