@@ -386,7 +386,7 @@ impl Exec {
                 left = Some(self.exec_instant(take(&mut list[*i - 1]))?);
                 *i -= 1;
             }
-            if *i == 0 {
+            /*if *i == 0 {
                 let mut sc = s.borrow_mut();
                 // TODO: Check for maps, support alternate calls for blocks
                 if let Some(left) = left {
@@ -396,9 +396,9 @@ impl Exec {
                 *list = self.reference.as_ref().unwrap().clone();
                 *i = list.len();
                 Ok(List::empty().into())
-            } else {
+            } else*/ {
                 let f = utils::generate_block(
-                    self.reference.take().unwrap(),
+                    self.reference.clone().unwrap(),
                     self.scope.clone(),
                     self.arena.clone(),
                 );

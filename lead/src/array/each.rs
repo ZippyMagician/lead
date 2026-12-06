@@ -372,7 +372,7 @@ pub(crate) fn table(f: &Function, a: Type, b: Type, o: &Opts) -> Status<Type> {
     let a = unsafe { a.to_list_unchecked() };
     let b = unsafe { b.to_list_unchecked() };
     let rda = u8::max(u8::min(a.dims() as u8, o.rd[0]), 1) - 1;
-    let rdb = u8::max(u8::min(b.dims() as u8, o.rd[0]), 1) - 1;
+    let rdb = u8::max(u8::min(b.dims() as u8, o.rd[1]), 1) - 1;
     let a = a.ranked(rda as usize)?;
     let b = b.ranked(rdb as usize)?;
 

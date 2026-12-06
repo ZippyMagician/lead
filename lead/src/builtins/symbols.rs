@@ -965,8 +965,8 @@ pub(super) fn right(a: Type, b: Type, o: &Opts) -> Status<Type> {
     }
 }
 
-// questionm | ? | 99 | Dedup sieve
-pub(super) fn dedup_sieve(a: List, o: &Opts) -> Status<List> {
+// questionm | ? | 99 | Dedup
+pub(super) fn dedup(a: List, o: &Opts) -> Status<List> {
     if o.rm == 0 || a.dims() == 1 {
         with_list!(a, |a| {
             let mut m = HashSet::new();

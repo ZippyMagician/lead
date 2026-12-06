@@ -231,7 +231,7 @@ Partial trains, of course, support constants within them too.
 |  ```$``` |    Shape   |  99  |    Reshape   | 1 99  |       |
 |  ```[``` |  Identity  |  99  |     Left     | 99 99 |       |
 |  ```]``` |  Identity  |  99  |     Right    | 99 99 |       |
-|  ```?``` | Dedup Sieve|  99  |     Group    | 99 1  |Keys on right repr. indices of corresponding buckets. Leading axis|
+|  ```?``` | Dedup      |  99  |     Group    | 99 1  |Keys on right repr. indices of corresponding buckets. Leading axis|
 |  ```=``` | Transpose/Keys|2  |   Equality   |  0 0  |Yields list of keys of map|
 |  ```~``` |  One-Range |   0  |     Index    | 99 0  |\`C (monad): alphabet upto arg|
 |  ```,``` |Ravel/Values|  99  |  Concatenate |  1 1  |Yields values of map|
