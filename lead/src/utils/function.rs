@@ -56,6 +56,7 @@ pub fn apply_loosem<T>(arena: &Arena, l: List, r: u8, f: T) -> Status<List>
 where
     T: FnMut(List) -> Status<List>,
 {
+    let r = usize::min(r as usize, l.dims());
     let dims = l.dims();
     let rank = l.rank().to_vec();
     let lists = l.ranked(r as usize)?;
@@ -80,12 +81,13 @@ where
         return Ok(a);
     }
 
-    let left = a.ranked(r[0] as usize)?;
-    let right = b.ranked(r[1] as usize)?;
+    let r = [usize::min(r[0] as usize, a.dims()), usize::min(r[1] as usize, b.dims())];
+    let left = a.ranked(r[0])?;
+    let right = b.ranked(r[1])?;
     let no_swap = left.len() >= right.len();
     let from;
     let values: Vec<List> = if no_swap {
-        from = (a.dims(), a.rank(), usize::min(r[0] as usize, a.dims()));
+        from = (a.dims(), a.rank(), r[0]);
         left.iter()
             .zip(right.iter().cycle())
             .map(|(l, r)| {
@@ -95,7 +97,7 @@ where
             })
             .collect::<Status<_>>()?
     } else {
-        from = (b.dims(), b.rank(), usize::min(r[1] as usize, b.dims()));
+        from = (b.dims(), b.rank(), r[1]);
         right
             .iter()
             .zip(left.iter().cycle())
