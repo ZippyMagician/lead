@@ -276,11 +276,15 @@ impl Internals {
                 let ar = arena.clone();
                 Ok(Some(
                     crate::function!(move |a, b, _| {
-                    internal::call_symbol(
-                        sym.clone(), None, &ar, a.to_list()?,
-                        b.map(|n| n.to_list()).transpose()?,
-                    ).map(Type::from)
-                }; arena.clone(), scope.clone())
+                        internal::call_symbol(
+                            sym.clone(),
+                            None,
+                            &ar,
+                            a.to_list()?,
+                            b.map(|n| n.to_list()).transpose()?,
+                        )
+                        .map(Type::from)
+                    })
                     .into(),
                 ))
             }
@@ -303,14 +307,12 @@ impl Internals {
                 let ar = arena.clone();
                 Ok(Some(
                     crate::function!(move |a, b, _| {
-                    if b.is_some() {
-                        return err!(Argument);
-                    }
-                    internal::call_symbol(
-                        sym.clone(), Some(&args), &ar, a.to_list()?,
-                        None,
-                    ).map(Type::from)
-                }; arena.clone(), scope.clone())
+                        if b.is_some() {
+                            return err!(Argument);
+                        }
+                        internal::call_symbol(sym.clone(), Some(&args), &ar, a.to_list()?, None)
+                            .map(Type::from)
+                    })
                     .into(),
                 ))
             }
@@ -322,8 +324,8 @@ impl Internals {
                 .get(name)
                 .unwrap()
                 .clone()
-                .to_function(arena.clone(), scope.clone())?
-                .call_fn(a, b)
+                .to_function()?
+                .call_fn(arena, scope, a, b)
                 .map(Some),
         }
     }

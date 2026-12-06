@@ -54,7 +54,7 @@ where
 #[inline]
 pub fn apply_loosem<T>(arena: &Arena, l: List, r: u8, f: T) -> Status<List>
 where
-    T: Fn(List) -> Status<List>,
+    T: FnMut(List) -> Status<List>,
 {
     let dims = l.dims();
     let rank = l.rank().to_vec();
@@ -68,9 +68,9 @@ where
 
 // Applies function generally over dyadic input. Does not make assumptions
 #[inline]
-pub fn apply_loosed<T>(arena: &Arena, a: List, b: List, r: [u8; 2], f: T) -> Status<List>
+pub fn apply_loosed<T>(arena: &Arena, a: List, b: List, r: [u8; 2], mut f: T) -> Status<List>
 where
-    T: Fn(List, List) -> Status<List>,
+    T: FnMut(List, List) -> Status<List>,
 {
     if a.is_empty() {
         std::hint::cold_path();

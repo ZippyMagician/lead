@@ -71,7 +71,7 @@ macro_rules! reduce_op {
 
 macro_rules! match_symbol_general {
     ($tag:ident, $f:ident, $items:ident, $acc:ident; $($sym:pat, $($seg:ident)::+);*) => {
-        if let Some(s) = &$f.s {
+        if let Some(s) = $f {
             match ($tag, s) {
                 (b'B' | b'X', _) => {}
                 $(
@@ -109,7 +109,9 @@ pub fn reduce(f: &Function, a: Type, o: &Opts) -> Status<Type> {
 
     let a = a.to_list()?;
     maybe_apply!([within] o, a, {
-        if let Some(s) = &f.s
+        let s = f.symbol();
+
+        if let Some(s) = s
             && a.dims() == 1
         {
             match (a.get_type(), s) {
@@ -125,14 +127,14 @@ pub fn reduce(f: &Function, a: Type, o: &Opts) -> Status<Type> {
                 (_, Symbol::Pipe) => return reduce_op!(a, arith::rem),
                 (_, Symbol::RightArrowDot) => return reduce_op!(a, arith::max),
                 (_, Symbol::LeftArrowDot) => return reduce_op!(a, arith::min),
-                (_, Symbol::Comma) => return f.monadic_call(Type::List(a))?.to_list(),
+                (_, Symbol::Comma) => return f.monadic_call(o.a, o.s, Type::List(a))?.to_list(),
                 (_, Symbol::LeftBracket) => return Ok(a.sliced(0, 1, &[1])),
                 (_, Symbol::RightBracket) => return Ok(a.sliced(a.len() - 1, a.len(), &[1])),
                 _ => {}
             }
         }
 
-        if let Some(Symbol::RightBracket) = &f.s {
+        if let Some(Symbol::RightBracket) = s {
             let rank = &a.rank()[0..a.dims() - 1];
             let trailing = a.rank()[a.dims() - 1];
             let size = a.len() / trailing;
@@ -146,7 +148,7 @@ pub fn reduce(f: &Function, a: Type, o: &Opts) -> Status<Type> {
         let mut acc = items.next().unwrap();
 
         // comparison reductions over pairs
-        if let Some(s) = &f.s && size == 2 {
+        if let Some(s) = s && size == 2 {
             match s {
                 Symbol::LeftArrow => return Ok(Array::scalar(items.next().unwrap().cmp(&acc) == Ordering::Less)),
                 Symbol::LeftArrowColon => return Ok(Array::scalar(items.next().unwrap().cmp(&acc) != Ordering::Greater)),
@@ -155,13 +157,13 @@ pub fn reduce(f: &Function, a: Type, o: &Opts) -> Status<Type> {
                 Symbol::RightArrowColon => return Ok(Array::scalar(items.next().unwrap().cmp(&acc) != Ordering::Less)),
                 Symbol::RightArrowDot => return Ok(items.next().unwrap().max(acc)),
                 Symbol::Equal => return Ok(Array::scalar(items.next().unwrap().eq(&acc))),
-                _ => return f.dyadic_call(items.next().unwrap().into(), acc.into())?.to_list(),
+                _ => return f.dyadic_call(o.a, o.s, items.next().unwrap().into(), acc.into())?.to_list(),
             }
         }
 
         // match general arithmetic operations
         match_symbol_general! {
-            tag, f, items, acc;
+            tag, s, items, acc;
             Symbol::Plus, arith::add::typed_op;
             Symbol::PlusColon, arith::wrapping_add::typed_op;
             Symbol::Dash, arith::sub::typed_op;
@@ -172,13 +174,13 @@ pub fn reduce(f: &Function, a: Type, o: &Opts) -> Status<Type> {
             Symbol::LeftArrowDot, arith::min::typed_op
         };
 
-        if let Some(Symbol::LeftBracket) = &f.s {
+        if let Some(Symbol::LeftBracket) = s {
             return Ok(acc);
         }
 
         let mut acc = Type::List(acc);
         for item in items {
-            acc = f.dyadic_call(Type::List(item), acc)?; // right to left
+            acc = f.dyadic_call(o.a, o.s, Type::List(item), acc)?; // right to left
         }
         acc.to_list()
     })
@@ -328,7 +330,7 @@ pub(crate) fn scan(f: &Function, a: Type, o: &Opts) -> Status<Type> {
         let mut boxit = false;
         let mut r: SmallVec<[usize; 2]> = SmallVec::from_slice(b[0].rank());
         for (i, run) in runs.enumerate() {
-            let res = f.dyadic_call(b[i].clone().into(), run.into())?.to_list()?;
+            let res = f.dyadic_call(o.a, o.s, b[i].clone().into(), run.into())?.to_list()?;
             if !boxit && (res.rank() != &*r || res.get_type() != b[0].get_type()) {
                 std::hint::cold_path();
                 boxit = true;
@@ -384,7 +386,7 @@ pub(crate) fn table(f: &Function, a: Type, b: Type, o: &Opts) -> Status<Type> {
     let mut r: Option<SmallVec<[usize; 2]>> = None;
     for a in a {
         for b in b.iter() {
-            let res = f.dyadic_call(a.clone().into(), b.clone().into())?;
+            let res = f.dyadic_call(o.a, o.s, a.clone().into(), b.clone().into())?;
             if !boxit && !res.is_list() {
                 std::hint::cold_path();
                 boxit = true;
@@ -474,9 +476,10 @@ pub fn each_atom_monad(f: &Function, a: Type, o: &Opts) -> Status<Type> {
     if let Type::Map(m) = &a {
         std::hint::cold_path();
         let key_values = m.key_values(&o.a)?;
-        let mut f = f.clone();
+        let f = f.clone();
+
         f.apply_rm(1);
-        return f.monadic_call(Type::List(key_values));
+        return f.monadic_call(o.a, o.s, Type::List(key_values));
     }
 
     let Ok(a) = a.to_list() else {
@@ -487,10 +490,10 @@ pub fn each_atom_monad(f: &Function, a: Type, o: &Opts) -> Status<Type> {
         maybe_apply!([scalar] o, a, {
             let a = unsafe { a.treat_as::<Boxed>() };
             let trailing = a.rank();
-            if f.s.is_some() {
+            if matches!(f, Function::Builtin(_)) {
                 let mut v = Vec::with_capacity(a.len());
                 for_0!(a; [a] {
-                    v.push(f.monadic_call(unsafe { a.get() })?.to_list().unwrap());
+                    v.push(f.monadic_call(o.a, o.s, unsafe { a.get() })?.to_list().unwrap());
                 });
 
                 // all primitive symbols will yield the same type across a list
@@ -498,7 +501,7 @@ pub fn each_atom_monad(f: &Function, a: Type, o: &Opts) -> Status<Type> {
             } else {
                 let mut v = Vec::with_capacity(a.len());
                 for_0!(a; [a] {
-                    v.push(f.monadic_call(unsafe { a.get() })?);
+                    v.push(f.monadic_call(o.a, o.s, unsafe { a.get() })?);
                 });
 
                 if v.iter().any(|n| !n.is_list()) {
@@ -516,9 +519,8 @@ pub fn each_atom_monad(f: &Function, a: Type, o: &Opts) -> Status<Type> {
         })
         .map(Type::List)
     } else {
-        let mut f = f.clone();
-        f.apply_rm(0);
-        f.monadic_call(Type::List(a))
+        let f = f.apply_rm(0);
+        f.monadic_call(o.a, o.s, Type::List(a))
     }
 }
 
@@ -561,24 +563,23 @@ pub fn each_atom_dyad(f: &Function, a: Type, b: Type, o: &Opts) -> Status<Type> 
             for (a, b) in a.listx_unchecked().iter().cycle().zip(b.listx_unchecked().iter().cycle()).take(size) {
                 let a = a.get();
                 let b = b.get();
-                v.push(f.dyadic_call(a, b)?.to_list()?);
+                v.push(f.dyadic_call(o.a, o.s, a, b)?.to_list()?);
             }
         } else if a.get_type() == b'X' {
             for (a, b) in a.listx_unchecked().iter().cycle().zip(b.ranked(0)?.into_iter().cycle()).take(size) {
                 let a = a.get();
                 let b = Type::List(b);
-                v.push(f.dyadic_call(a, b)?.to_list()?);
+                v.push(f.dyadic_call(o.a, o.s, a, b)?.to_list()?);
             }
         } else if b.get_type() == b'X' {
             for (a, b) in a.ranked(0)?.into_iter().cycle().zip(b.listx_unchecked().iter().cycle()).take(size) {
                 let a = Type::List(a);
                 let b = b.get();
-                v.push(f.dyadic_call(a, b)?.to_list()?);
+                v.push(f.dyadic_call(o.a, o.s, a, b)?.to_list()?);
             }
         } else {
-            let mut f = f.clone();
-            f.apply_rd([0, 0]);
-            return f.dyadic_call(Type::List(a), Type::List(b))?.to_list();
+            let f = f.apply_rd([0, 0]);
+            return f.dyadic_call(o.a, o.s, Type::List(a), Type::List(b))?.to_list();
         }
         List::unranked(&o.a, trailing.len(), trailing, v)
     })

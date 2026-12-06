@@ -1,8 +1,6 @@
 pub mod operators;
 pub mod symbols;
 
-use super::function::function;
-
 use operators::Operator;
 use symbols::Symbol;
 
@@ -10,6 +8,13 @@ macro_rules! _len {
     ($obj:literal) => { 1 };
     () => { 0 };
     ($obj:literal, $($objs:literal),+) => { 1 + _len!($($objs),+) }
+}
+
+macro_rules! _if {
+    (true, true, $name:ident, $n:expr) => { $name::AppliedGeneral($n) };
+    (true, false, $name:ident, $n:expr) => { $name::Applied($n) };
+    (false, true, $name:ident, $n:expr) => { $name::General($n) };
+    (false, false, $name:ident, $n:expr) => { $name::Nil($n) };
 }
 
 macro_rules! define_syms {
@@ -31,12 +36,23 @@ macro_rules! define_syms {
             }
 
             #[inline(always)]
-            pub fn getfn(&self, a: $crate::utils::Arena, s: $crate::scope::Scope) -> $crate::function::Function {
+            pub fn def(&self) -> &'static $crate::function::Def {
+                use $crate::function::*;
                 match self {
                     $(Self::$rep => {
-                        function!(
-                            $rm, $am, $vm, $monad; $rd, $ad, $vd, $dyad; a, s, Some($crate::builtins::symbols::Symbol::$rep)
-                        )
+                        const FM: MonadImpl = _if!($am, $vm, MonadImpl, $monad);
+                        const FD: DyadImpl = _if!($ad, $vd, DyadImpl, $dyad);
+                        const D: Def = Def { m: (FM, $rm), d: (FD, $rd) };
+                        &D
+                    })*
+                }
+            }
+
+            #[inline(always)]
+            pub fn getfn(&self) -> $crate::function::Function {
+                match self {
+                    $(Self::$rep => {
+                        $crate::function::Function::Builtin($crate::function::Builtin::new(*self))
                     }),*
                 }
             }
@@ -47,15 +63,15 @@ macro_rules! define_syms {
 }
 
 macro_rules! define_op {
-    (@emit, $self:ident, $rep:ident, true, $func:expr, $l:expr, $r:expr, $a:ident, $s:ident) => {
+    (@emit, $self:ident, $rep:ident, true, $func:expr, $l:expr, $r:expr) => {
         if *$self == Self::$rep {
-            return $func($l, $a, $s);
+            return $func($l);
         }
     };
 
-    (@emit, $self:ident, $rep:ident, false, $func:expr, $l:expr, $r:expr, $a:ident, $s:ident) => {
+    (@emit, $self:ident, $rep:ident, false, $func:expr, $l:expr, $r:expr) => {
         if *$self == Self::$rep {
-            return $func($l, $r.unwrap(), $a, $s);
+            return $func($l, $r.unwrap());
         }
     };
 
@@ -86,10 +102,8 @@ macro_rules! define_op {
                 &self,
                 l: $crate::types::Type,
                 r: Option<$crate::types::Type>,
-                a: $crate::utils::Arena,
-                s: $crate::scope::Scope,
             ) -> $crate::utils::error::Status<$crate::function::Function> {
-                $(define_op!(@emit, self, $rep, $flag, $func, l, r, a, s));*;
+                $(define_op!(@emit, self, $rep, $flag, $func, l, r));*;
                 crate::utils::error::err!(Internal, "TODO: <builtins.rs> @ Operator::getop")
             }
         }

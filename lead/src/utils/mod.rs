@@ -10,14 +10,11 @@ use std::fmt::Write;
 use std::hint::assert_unchecked;
 use std::rc::Rc;
 
-use super::exec::Exec;
-use super::function::Function;
+use super::function::{Callable, Function};
 use super::parse::Node;
 use super::scope::Scope;
 use super::types::Type;
-use super::types::list::List;
 use super::utils::error::{Status, err};
-use function::apply_loose;
 
 use num_traits::Zero;
 use ordered_float::{FloatCore, OrderedFloat};
@@ -70,57 +67,17 @@ pub fn is_instant(node: &Node<'_>, scope: &Scope) -> bool {
     }
 }
 
-// Shorthand for this ridiculous code block
-macro_rules! run_block {
-    (true, $a:expr, $b:expr, $o:ident, $n:ident) => {{
-        let sc = $o.s.clone();
-        let mut s = sc.borrow_mut();
-        // See comment below
-        let mut new = ::std::collections::HashMap::new();
-        new = s.swap_inner(new);
-        if let Some(b) = $b {
-            s.set_instant("x", $a);
-            s.set_instant("y", b);
-        } else {
-            s.set_instant("y", $a);
-        }
-        s.set_function("v", generate_block($n.clone(), $o.s.clone(), $o.a.clone()));
-        drop(s);
-        let mut e = Exec::new_imm($o.a.clone(), $o.s.clone());
-        e.exec($n.clone())?;
-        // Each call of a block uses the same parent/child relationships, but shouldn't share scopes
-        // between calls. Each call has a "fresh" scope
-        _ = $o.s.borrow_mut().swap_inner(new);
-        e.right.unwrap_or(List::empty().into())
-    }};
-    (false, $a:expr, $b:expr, $o:ident, $n:ident) => {{ run_block!(true, $a, $b, $o, $n).to_list() }};
-}
-
 #[inline]
-pub fn generate_block(nodes: Vec<Node<'_>>, scope: Scope, arena: Arena) -> Function {
+pub fn generate_block(nodes: Vec<Node<'_>>, scope: Scope) -> Function {
     // SAFETY: All inputs are leaked by the Lexer, and all Nodes take slices from that input.
     let n: Vec<Node<'static>> = unsafe { std::mem::transmute(nodes) };
 
-    // TODO: Blocks can support map
-    crate::function::function!(
-        99, [99, 99], true, true, move |a, b, o| {
-            let a = a.to_list()?;
-            let b = b.map(|b| b.to_list()).transpose()?;
-            let cond = if let Some(b) = &b {
-                o.rd[0] as usize >= a.dims() && o.rd[1] as usize >= b.dims()
-            } else {
-                o.rm as usize >= a.dims()
-            };
-
-            if cond {
-                Ok(run_block!(true, a, b, o, n))
-            } else {
-                apply_loose(&o, a, b, |a, b| run_block!(false, a, b, o, n)).map(Type::from)
-            }
-        };
-        arena,
-        scope
-    )
+    Function::Callable(Rc::new(Callable {
+        f: Rc::new(n),
+        rm: 99,
+        rd: [99, 99],
+        s: scope,
+    }))
 }
 
 // BOXES_TL = 0, 3, 0, 3, 0, 3, 0, 3, 1, 4, 1, 4, 1, 4, 1, 4

@@ -1,7 +1,9 @@
+use std::borrow::Borrow;
 use std::fmt::{self, Debug};
 use std::rc::Rc;
 
 use crate::builtins::symbols::Symbol;
+use crate::parse::Node;
 use crate::scope::Scope;
 use crate::types::Type;
 use crate::types::list::List;
@@ -9,130 +11,327 @@ use crate::utils::Arena;
 use crate::utils::error::Status;
 use crate::utils::function::*;
 
-// Applied: is general rank support baked into the definition?
-// General: does it take + yield a generic Type, or only Lists?
-pub(crate) const APPLIED_MONADIC: u8 = 0b0001;
-pub(crate) const APPLIED_DYADIC: u8 = 0b0010;
-pub(crate) const GENERAL_MONADIC: u8 = 0b0100;
-pub(crate) const GENERAL_DYADIC: u8 = 0b1000;
+pub enum MonadImpl {
+    Applied(fn(List, &Opts) -> Status<List>),
+    AppliedGeneral(fn(Type, &Opts) -> Status<Type>),
+    General(fn(Type, &Opts) -> Status<Type>),
+    Nil(fn(List, &Opts) -> Status<List>),
+}
+
+pub enum DyadImpl {
+    Applied(fn(List, List, &Opts) -> Status<List>),
+    AppliedGeneral(fn(Type, Type, &Opts) -> Status<Type>),
+    General(fn(Type, Type, &Opts) -> Status<Type>),
+    Nil(fn(List, List, &Opts) -> Status<List>),
+}
+
+pub struct Def {
+    pub m: (MonadImpl, u8),
+    pub d: (DyadImpl, [u8; 2]),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Builtin {
+    pub s: Symbol,
+    pub rm: u8,
+    pub rd: [u8; 2],
+}
+
+impl Builtin {
+    pub fn new(s: Symbol) -> Self {
+        let d = s.def();
+        Self { s, rm: d.m.1, rd: d.d.1 }
+    }
+
+    pub fn with_rm(mut self, rm: u8) -> Self {
+        self.rm = rm;
+        self
+    }
+    pub fn with_rd(mut self, rd: [u8; 2]) -> Self {
+        self.rd = rd;
+        self
+    }
+
+    #[inline]
+    pub fn monadic_call(&self, ar: &Arena, s: &Scope, a: Type) -> Status<Type> {
+        let (v, _) = &self.s.def().m;
+        apply_m(v, Function::build_opts(self.rm, self.rd, ar, s), a)
+    }
+
+    #[inline]
+    pub fn dyadic_call(&self, ar: &Arena, s: &Scope, a: Type, b: Type) -> Status<Type> {
+        let (v, _) = &self.s.def().d;
+        apply_d(v, Function::build_opts(self.rm, self.rd, ar, s), a, b)
+    }
+}
 
 #[derive(Clone)]
-pub struct Function {
-    // Monad / Dyad
-    f: Func,
-
-    pub(crate) fl: u8,
-    // Underlying symbol
-    pub(crate) s: Option<Symbol>,
-    // Opts
-    pub(crate) op: Opts,
+pub struct Derived {
+    pub f: Rc<dyn Fn(Type, Option<Type>, &Opts) -> Status<Type>>,
+    pub rm: u8,
+    pub rd: [u8; 2],
 }
 
-macro_rules! f {
-    ($v:expr, $f:expr) => {{ $v & $f != 0 }};
+#[derive(Clone)]
+pub struct Generic {
+    pub f: Rc<dyn Fn(List, Option<List>, &Opts) -> Status<List>>,
+    pub rm: u8,
+    pub rd: [u8; 2],
 }
 
-pub type Func = Rc<dyn Fn(Type, Option<Type>, &Opts) -> Status<Type>>;
+#[derive(Clone)]
+pub struct Callable {
+    pub f: Rc<Vec<crate::parse::Node<'static>>>,
+    pub rm: u8,
+    pub rd: [u8; 2],
+    pub s: Scope,
+}
+
+impl Derived {
+    #[inline]
+    pub fn monadic_call(&self, ar: &Arena, s: &Scope, a: Type) -> Status<Type> {
+        let o = Function::build_opts(self.rm, self.rd, ar, s);
+        (self.f)(a, None, &o)
+    }
+
+    #[inline]
+    pub fn dyadic_call(&self, ar: &Arena, s: &Scope, a: Type, b: Type) -> Status<Type> {
+        let o = Function::build_opts(self.rm, self.rd, ar, s);
+        (self.f)(a, Some(b), &o)
+    }
+}
+
+impl Generic {
+    #[inline]
+    pub fn monadic_call(&self, ar: &Arena, s: &Scope, a: Type) -> Status<Type> {
+        let o = Function::build_opts(self.rm, self.rd, ar, s);
+        apply_loosem(o.a, a.to_list()?, o.rm, |x| (self.f)(x, None, &o)).map(Type::from)
+    }
+
+    #[inline]
+    pub fn dyadic_call(&self, ar: &Arena, s: &Scope, a: Type, b: Type) -> Status<Type> {
+        let o = Function::build_opts(self.rm, self.rd, ar, s);
+        apply_loosed(o.a, a.to_list()?, b.to_list()?, o.rd, |x, y| (self.f)(x, Some(y), &o))
+            .map(Type::from)
+    }
+}
+
+impl Callable {
+    #[inline]
+    pub fn monadic_call(self: &Rc<Self>, ar: &Arena, _: &Scope, a: Type) -> Status<Type> {
+        let sc = self.s.clone();
+        let mut s = sc.borrow_mut();
+        // See comment below
+        let mut new = std::collections::HashMap::new();
+        new = s.swap_inner(new);
+        s.set_function("v", Function::Callable(self.clone()));
+        let mut e = crate::exec::Exec::new_imm(ar.clone(), self.s.clone());
+        if a.is_list() && (self.rm as usize) < unsafe { a.as_list_unchecked().dims() } {
+            drop(s);
+            let Type::List(a) = a else { unreachable!() };
+            let res = apply_loosem(ar, a, self.rm, move |y| {
+                let mut s = sc.borrow_mut();
+                s.set_instant("y", y);
+                drop(s);
+                e.exec(
+                    <Rc<Vec<Node<'static>>> as Borrow<Vec<Node<'static>>>>::borrow(&self.f).clone(),
+                )?;
+                _ = self.s.borrow_mut().swap_inner(std::collections::HashMap::new());
+                e.right.take().unwrap_or(List::empty().into()).to_list()
+            });
+            _ = self.s.borrow_mut().swap_inner(new);
+            res.map(Type::from)
+        } else {
+            s.set("y", a);
+            drop(s);
+            e.exec(
+                <Rc<Vec<Node<'static>>> as Borrow<Vec<Node<'static>>>>::borrow(&self.f).clone(),
+            )?;
+            // Each call of a block uses the same parent/child relationships, but shouldn't share scopes
+            // between calls. Each call has a "fresh" scope
+            _ = self.s.borrow_mut().swap_inner(new);
+            Ok(e.right.unwrap_or(List::empty().into()))
+        }
+    }
+
+    #[inline]
+    pub fn dyadic_call(self: &Rc<Self>, ar: &Arena, _: &Scope, a: Type, b: Type) -> Status<Type> {
+        let sc = self.s.clone();
+        let mut s = sc.borrow_mut();
+        // See comment below
+        let mut new = std::collections::HashMap::new();
+        new = s.swap_inner(new);
+        s.set_function("v", Function::Callable(self.clone()));
+        let mut e = crate::exec::Exec::new_imm(ar.clone(), self.s.clone());
+        if a.is_list()
+            && b.is_list()
+            && ((self.rd[0] as usize) < unsafe { a.as_list_unchecked().dims() }
+                || (self.rd[1] as usize) < unsafe { b.as_list_unchecked().dims() })
+        {
+            drop(s);
+            let (Type::List(a), Type::List(b)) = (a, b) else { unreachable!() };
+            let res = apply_loosed(ar, a, b, self.rd, move |x, y| {
+                let mut s = sc.borrow_mut();
+                s.set_instant("x", x);
+                s.set_instant("y", y);
+                drop(s);
+                e.exec(
+                    <Rc<Vec<Node<'static>>> as Borrow<Vec<Node<'static>>>>::borrow(&self.f).clone(),
+                )?;
+                _ = self.s.borrow_mut().swap_inner(std::collections::HashMap::new());
+                e.right.take().unwrap_or(List::empty().into()).to_list()
+            });
+            _ = self.s.borrow_mut().swap_inner(new);
+            res.map(Type::from)
+        } else {
+            s.set("x", a);
+            s.set("y", b);
+            drop(s);
+            e.exec(
+                <Rc<Vec<Node<'static>>> as Borrow<Vec<Node<'static>>>>::borrow(&self.f).clone(),
+            )?;
+            // Each call of a block uses the same parent/child relationships, but shouldn't share scopes
+            // between calls. Each call has a "fresh" scope
+            _ = self.s.borrow_mut().swap_inner(new);
+            Ok(e.right.unwrap_or(List::empty().into()))
+        }
+    }
+}
+
+#[derive(Clone)]
+pub enum Function {
+    Builtin(Builtin),
+    Derived(Rc<Derived>),
+    Generic(Rc<Generic>),
+    Callable(Rc<Callable>),
+}
+
+#[inline(always)]
+fn apply_m(f: &MonadImpl, o: Opts, a: Type) -> Status<Type> {
+    match f {
+        MonadImpl::Applied(f) => f(a.to_list()?, &o).map(Type::from),
+        MonadImpl::AppliedGeneral(f) => f(a, &o),
+        MonadImpl::General(f) if !a.is_list() => f(a, &o),
+        MonadImpl::General(f) => {
+            apply_loosem(o.a, a.to_list()?, o.rm, |x| f(Type::from(x), &o)?.to_list())
+                .map(Type::from)
+        }
+        MonadImpl::Nil(f) => apply_loosem(o.a, a.to_list()?, o.rm, |x| f(x, &o)).map(Type::from),
+    }
+}
+
+#[inline(always)]
+fn apply_d(flag: &DyadImpl, o: Opts, a: Type, b: Type) -> Status<Type> {
+    match flag {
+        DyadImpl::Applied(f) => f(a.to_list()?, b.to_list()?, &o).map(Type::from),
+        DyadImpl::AppliedGeneral(f) => f(a, b, &o),
+        DyadImpl::General(f) if !a.is_list() || !b.is_list() => f(a, b, &o),
+        DyadImpl::General(f) => apply_loosed(o.a, a.to_list()?, b.to_list()?, o.rd, |x, y| {
+            f(Type::from(x), Type::from(y), &o)?.to_list()
+        })
+        .map(Type::from),
+        DyadImpl::Nil(f) => {
+            apply_loosed(o.a, a.to_list()?, b.to_list()?, o.rd, |x, y| f(x, y, &o)).map(Type::from)
+        }
+    }
+}
 
 impl Function {
-    pub fn new(f: Func, rm: u8, rd: [u8; 2], a: Arena, s: Scope, sym: Option<Symbol>) -> Self {
-        Self { f, fl: 0, s: sym, op: Opts { rm, rd, a, s } }
+    #[inline]
+    pub fn scalar(l: Type) -> Self {
+        Self::Derived(Rc::new(Derived {
+            f: Rc::new(move |_, _, _| Ok(l.clone())),
+            rm: 99,
+            rd: [99, 99],
+        }))
     }
 
-    pub fn scalar(sc: List, a: Arena, s: Scope) -> Self {
-        let v: Type = sc.into();
-        Self {
-            f: Rc::new(move |_, _, _| Ok(v.clone())),
-            fl: GENERAL_MONADIC | GENERAL_DYADIC,
-            s: None,
-            op: Opts { rm: 99, rd: [99, 99], a, s },
+    #[inline]
+    pub fn build_opts<'a>(rm: u8, rd: [u8; 2], a: &'a Arena, s: &'a Scope) -> Opts<'a> {
+        Opts { rm, rd, a, s }
+    }
+
+    #[inline]
+    pub fn symbol(&self) -> Option<Symbol> {
+        match self {
+            Self::Builtin(Builtin { s, .. }) => Some(*s),
+            _ => None,
+        }
+    }
+}
+
+impl Function {
+    #[inline(always)]
+    pub fn monadic_call(&self, ar: &Arena, s: &Scope, a: Type) -> Status<Type> {
+        match self {
+            Self::Builtin(b) => b.monadic_call(ar, s, a),
+            Self::Derived(d) => d.monadic_call(ar, s, a),
+            Self::Generic(g) => g.monadic_call(ar, s, a),
+            Self::Callable(c) => c.monadic_call(ar, s, a),
         }
     }
 
-    pub fn new_applied(
-        f: Func, rm: u8, rd: [u8; 2], am: bool, ad: bool, vm: bool, vd: bool, a: Arena, s: Scope,
-        sym: Option<Symbol>,
-    ) -> Self {
-        Self {
-            f,
-            fl: (am as u8) * APPLIED_MONADIC
-                | (ad as u8) * APPLIED_DYADIC
-                | (vm as u8) * GENERAL_MONADIC
-                | (vd as u8) * GENERAL_DYADIC,
-            s: sym,
-            op: Opts { rm, rd, a, s },
+    #[inline(always)]
+    pub fn dyadic_call(&self, ar: &Arena, s: &Scope, a: Type, b: Type) -> Status<Type> {
+        match self {
+            Self::Builtin(bl) => bl.dyadic_call(ar, s, a, b),
+            Self::Derived(d) => d.dyadic_call(ar, s, a, b),
+            Self::Generic(g) => g.dyadic_call(ar, s, a, b),
+            Self::Callable(c) => c.dyadic_call(ar, s, a, b),
         }
     }
 
     #[inline(always)]
-    pub fn monadic_call(&self, a: Type) -> Status<Type> {
-        (self.f)(a, None, &self.op)
-    }
-
-    #[inline(always)]
-    pub fn dyadic_call(&self, a: Type, b: Type) -> Status<Type> {
-        (self.f)(a, Some(b), &self.op)
-    }
-
-    #[inline(always)]
-    pub fn call_fn(&self, a: Type, b: Option<Type>) -> Status<Type> {
-        (self.f)(a, b, &self.op)
+    pub fn call_fn(&self, ar: &Arena, s: &Scope, a: Type, b: Option<Type>) -> Status<Type> {
+        match b {
+            Some(b) => self.dyadic_call(ar, s, a, b),
+            None => self.monadic_call(ar, s, a),
+        }
     }
 
     // Applies new rank to monadic function
     #[inline]
-    pub fn apply_rm(&mut self, rm: u8) {
-        if self.op.rm == rm {
-            std::hint::cold_path();
-            return;
-        }
-        self.s = None;
-        self.op.rm = rm;
-        if !f!(self.fl, APPLIED_MONADIC) {
-            let m = self.f.clone();
-            let vm = f!(self.fl, GENERAL_MONADIC);
-            self.f = Rc::new(move |a, b, o| {
-                if b.is_some() {
-                    (m)(a, b, &o)
-                } else if vm && !a.is_list() {
-                    (m)(a, None, &o)
-                } else {
-                    let a = a.to_list()?;
-                    Ok(apply_loosem(&o.a, a, o.rm, |a| (m)(Type::from(a), None, &o)?.to_list())?
-                        .into())
-                }
-            });
-            self.fl |= APPLIED_MONADIC;
+    pub fn apply_rm(&self, rm: u8) -> Self {
+        match self {
+            Self::Builtin(b) => Self::Builtin(b.with_rm(rm)),
+            Self::Derived(d) => {
+                let mut n = (**d).clone();
+                n.rm = rm;
+                Self::Derived(Rc::new(n))
+            }
+            Self::Generic(g) => {
+                let mut n = (**g).clone();
+                n.rm = rm;
+                Self::Generic(Rc::new(n))
+            }
+            Self::Callable(c) => {
+                let mut n = (**c).clone();
+                n.rm = rm;
+                Self::Callable(Rc::new(n))
+            }
         }
     }
 
     // Applies new rank to dyadic function
     #[inline]
-    pub fn apply_rd(&mut self, rd: [u8; 2]) {
-        if self.op.rd == rd {
-            std::hint::cold_path();
-            return;
-        }
-        self.s = None;
-        self.op.rd = rd;
-        if !f!(self.fl, APPLIED_DYADIC) {
-            let d = self.f.clone();
-            let vd = f!(self.fl, GENERAL_DYADIC);
-            self.f = Rc::new(move |a, b, o| {
-                if let Some(b) = b {
-                    if vd && (!a.is_list() || !b.is_list()) {
-                        (d)(a, Some(b), &o)
-                    } else {
-                        Ok(apply_loosed(&o.a, a.to_list()?, b.to_list()?, o.rd, |a, b| {
-                            (d)(Type::from(a), Some(Type::from(b)), &o)?.to_list()
-                        })?
-                        .into())
-                    }
-                } else {
-                    (d)(a, None, &o)
-                }
-            });
-            self.fl |= APPLIED_DYADIC;
+    pub fn apply_rd(&self, rd: [u8; 2]) -> Self {
+        match self {
+            Self::Builtin(b) => Self::Builtin(b.with_rd(rd)),
+            Self::Derived(d) => {
+                let mut n = (**d).clone();
+                n.rd = rd;
+                Self::Derived(Rc::new(n))
+            }
+            Self::Generic(g) => {
+                let mut n = (**g).clone();
+                n.rd = rd;
+                Self::Generic(Rc::new(n))
+            }
+            Self::Callable(c) => {
+                let mut n = (**c).clone();
+                n.rd = rd;
+                Self::Callable(Rc::new(n))
+            }
         }
     }
 }
@@ -146,27 +345,50 @@ impl Debug for Function {
 // Options for functions, e.g. rank override when applicable
 #[derive(Clone)]
 #[repr(C)]
-pub struct Opts {
+pub struct Opts<'a> {
     pub rm: u8,
     pub rd: [u8; 2],
-    pub a: Arena,
-    pub s: Scope,
+    pub a: &'a Arena,
+    pub s: &'a Scope,
 }
 
 #[macro_export]
 macro_rules! function {
-    ($f:expr; $arena:expr, $scope:expr) => {
-        $crate::function::Function::new(::std::rc::Rc::new($f), 99, [99, 99], $arena, $scope, None)
+    // DEPRECATED
+    ($f:expr) => {
+        $crate::function!(@op; $f)
     };
 
-    (@op; $f:expr; $arena:expr, $scope:expr) => {
-        $crate::function!(99, [99, 99], true, true, $f; $arena, $scope)
+    (@op; $f:expr) => {
+        $crate::function::Function::Derived(::std::rc::Rc::new($crate::function::Derived {
+            f: ::std::rc::Rc::new($f),
+            rm: 99,
+            rd: [99, 99],
+        }))
     };
 
-    ($rm:literal, $rd:expr, $am:ident, $ad:ident, $f:expr; $a:expr, $s:expr) => {{
-        $crate::function::Function::new_applied(
-            ::std::rc::Rc::new($f),
-            $rm, $rd, $am, $ad, true, true, $a, $s, None,)
+    ($rm:literal, $rd:expr, $am:ident, $ad:ident, $f:expr) => {{
+        /*macro_rules! _if {
+            ([m] true) => {|a, o| $f(a.to_list()?, None, o).map(Type::from)};
+            ([m] false) => {|a, o| $crate::utils::function::apply_loosem(o.a, a.to_list()?, o.rm, |x| $f(x, None, o)).map(Type::from)};
+            ([d] true) => {|a, b, o| $f(a.to_list()?, Some(b.to_list()?), o).map(Type::from)};
+            ([d] false) => {|a, b, o| $crate::utils::function::apply_loosed(o.a, a.to_list()?, b.to_list()?, o.rd, |x, y| $f(x, Some(y), o)).map(Type::from)};
+        }
+
+        // NOTE: Fix these
+        $crate::function::Function::Derived(::std::rc::Rc::new($crate::function::Derived {
+            f: ::std::rc::Rc::new(|a, b, o| match b {
+                Some(b) => _if!([d] $ad),
+                None => _if!([m] $am),
+            }),
+            rm: $rm,
+            rd: $rd,
+        }))*/
+        $crate::function::Function::Derived(::std::rc::Rc::new($crate::function::Derived {
+            f: ::std::rc::Rc::new($f),
+            rm: $rm,
+            rd: $rd,
+        }))
     }};
 
     (@emit dyad false; $dyad:expr, $a:ident, $b:ident, $o:ident) => {{

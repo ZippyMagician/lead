@@ -5,9 +5,7 @@ pub mod scalar;
 use std::fmt::{self, Display};
 use std::hint;
 
-use crate::function::{Function, function};
-use crate::scope::Scope;
-use crate::utils::Arena;
+use crate::function::Function;
 use crate::utils::error::{Status, err};
 
 use list::{Array, List};
@@ -49,15 +47,12 @@ impl Type {
     }
 
     #[inline]
-    pub fn to_function(self, arena: Arena, scope: Scope) -> Status<Function> {
+    pub fn to_function(self) -> Status<Function> {
         match self {
             Self::Function(f) => Ok(f),
             l if !l.is_empty() => {
                 hint::cold_path();
-                Ok(function!(
-                    move |_, _, _| Ok(l.clone());
-                    arena, scope
-                ))
+                Ok(Function::scalar(l))
             }
             _ => {
                 hint::cold_path();
@@ -238,7 +233,7 @@ impl Display for Type {
     #[inline]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &self {
-            Self::Function(fnc) if let Some(s) = fnc.s => {
+            Self::Function(fnc) if let Some(s) = fnc.symbol() => {
                 write!(f, "{}", str::from_utf8(s.get_name()).unwrap())
             }
             Self::Function(_) => write!(f, "{{{{ .. }}}}"),

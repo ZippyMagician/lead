@@ -240,7 +240,7 @@ impl Exec {
                                 .borrow()
                                 .exec_internal(s, right, None, &self.scope, &self.arena)?
                                 .ok_or(Error::Domain)?
-                                .to_function(self.arena.clone(), self.scope.clone())?
+                                .to_function()?
                         } else {
                             self.exec_train(body)?
                         };
@@ -396,17 +396,14 @@ impl Exec {
                 *list = self.reference.as_ref().unwrap().clone();
                 *i = list.len();
                 Ok(List::empty().into())
-            } else*/ {
-                let f = utils::generate_block(
-                    self.reference.clone().unwrap(),
-                    self.scope.clone(),
-                    self.arena.clone(),
-                );
+            } else*/
+            {
+                let f = s.borrow().get("v").unwrap().to_function().unwrap();
                 // TODO: Check for maps, support alternate calls for blocks
                 if let Some(left) = left {
-                    f.dyadic_call(left, right).map(Type::from)
+                    f.dyadic_call(&self.arena, &self.scope, left, right).map(Type::from)
                 } else {
-                    f.monadic_call(right).map(Type::from)
+                    f.monadic_call(&self.arena, &self.scope, right).map(Type::from)
                 }
             }
         } else {
@@ -451,6 +448,7 @@ impl Exec {
         }
     }
 
+    // TODO: Maybe split `Callable` separately
     #[inline]
     fn exec_function<'a>(
         &mut self, f: &Function, line: &mut [Node<'a>], i: &mut usize,
@@ -463,9 +461,9 @@ impl Exec {
         if *i > 0 && utils::is_instant(&line[*i - 1], &self.scope) {
             let left = self.exec_instant(take(&mut line[*i - 1]))?;
             *i -= 1;
-            f.dyadic_call(left, right).map(Type::from)
+            f.dyadic_call(&self.arena, &self.scope, left, right).map(Type::from)
         } else {
-            f.monadic_call(right).map(Type::from)
+            f.monadic_call(&self.arena, &self.scope, right).map(Type::from)
         }
     }
 
@@ -473,18 +471,13 @@ impl Exec {
     fn exec_operator<'a>(
         &mut self, o: Operator, l: Node<'a>, r: Option<Node<'a>>,
     ) -> Status<Function> {
-        o.getop(
-            self.maybe_instant(l)?,
-            r.map_or(Ok(None), |n| self.maybe_instant(n).map(Some))?,
-            self.arena.clone(),
-            self.scope.clone(),
-        )
+        o.getop(self.maybe_instant(l)?, r.map_or(Ok(None), |n| self.maybe_instant(n).map(Some))?)
     }
 
     #[inline]
     fn exec_train<'a>(&mut self, mut g: Vec<Node<'a>>) -> Status<Function> {
         if g.is_empty() {
-            return Ok(Function::scalar(List::empty(), self.arena.clone(), self.scope.clone()));
+            return Ok(Function::scalar(Type::List(List::empty())));
         }
         let mut has_colon = false;
         if matches!(&g[0], Node::Colon) {
@@ -502,17 +495,17 @@ impl Exec {
                 let top = build.pop().unwrap();
                 let left = self.exec_instant(n)?;
                 if build.is_empty() {
-                    build.push(function!(
-                        move |a, b, _| top.dyadic_call(left.clone(), b.unwrap_or(a));
-                        self.arena.clone(), self.scope.clone()
-                    ));
+                    build.push(function!(move |a, b, o| top.dyadic_call(
+                        o.a,
+                        o.s,
+                        left.clone(),
+                        b.unwrap_or(a)
+                    )));
                 } else {
                     let rightfn = build.pop().unwrap();
-                    build.push(function!(
-                        move |a, b, _| {
-                            top.dyadic_call(left.clone(), rightfn.call_fn(a, b)?)
-                        }; self.arena.clone(), self.scope.clone()
-                    ));
+                    build.push(function!(move |a, b, o| {
+                        top.dyadic_call(o.a, o.s, left.clone(), rightfn.call_fn(o.a, o.s, a, b)?)
+                    }));
                 }
 
                 if i == 0 {
@@ -525,29 +518,9 @@ impl Exec {
             } else if let Node::Op(o, l, r) = n {
                 f = self.exec_operator(o, *l, *r)?;
             } else if let Node::Literal(n) = n {
-                if self.block && n == "v" {
-                    f = utils::generate_block(
-                        self.reference.take().unwrap(),
-                        self.scope.clone(),
-                        self.arena.clone(),
-                    );
-                } else {
-                    f = self
-                        .scope
-                        .borrow()
-                        .get(n)
-                        .ok_or(Error::Scope)?
-                        .to_function(self.arena.clone(), self.scope.clone())?;
-                }
+                f = self.scope.borrow().get(n).ok_or(Error::Scope)?.to_function()?;
             } else if let Node::LiteralInternal(s) = n {
-                f = self
-                    .scope
-                    .borrow()
-                    .internals
-                    .borrow()
-                    .get(s)?
-                    .clone()
-                    .to_function(self.arena.clone(), self.scope.clone())?;
+                f = self.scope.borrow().internals.borrow().get(s)?.clone().to_function()?;
             } else if let Node::Group(g) = n {
                 f = self.exec_train(g)?;
             } else if let Node::Accessor(head, body) = n {
@@ -568,23 +541,24 @@ impl Exec {
                     build.push(f);
                 } else {
                     let g = build.pop().unwrap();
-                    build.push(function!(
-                        move |a, b, _| f.monadic_call(g.call_fn(a, b)?);
-                        self.arena.clone(), self.scope.clone()
-                    ));
+                    build.push(function!(move |a, b, o| f.monadic_call(
+                        o.a,
+                        o.s,
+                        g.call_fn(o.a, o.s, a, b)?
+                    )));
                 }
             } else {
                 if build.len() == 2 {
                     let g = build.pop().unwrap();
                     let h = build.pop().unwrap();
-                    build.push(function!(
-                        move |a, b, _| {
-                            g.dyadic_call(
-                                f.call_fn(a.clone(), b.clone())?,
-                                h.call_fn(a, b)?,
-                            )
-                        }; self.arena.clone(), self.scope.clone()
-                    ));
+                    build.push(function!(move |a, b, o| {
+                        g.dyadic_call(
+                            o.a,
+                            o.s,
+                            f.call_fn(o.a, o.s, a.clone(), b.clone())?,
+                            h.call_fn(o.a, o.s, a, b)?,
+                        )
+                    }));
                 } else {
                     build.push(f);
                 }
@@ -599,10 +573,7 @@ impl Exec {
         if build.len() == 2 {
             let f = build.pop().unwrap();
             let g = build.pop().unwrap();
-            Ok(function!(
-                move |a, b, _| f.monadic_call(g.call_fn(a, b)?);
-                self.arena.clone(), self.scope.clone()
-            ))
+            Ok(function!(move |a, b, o| f.monadic_call(o.a, o.s, g.call_fn(o.a, o.s, a, b)?)))
         } else {
             build.pop().ok_or(Error::Syntax("Empty expression.".into()))
         }
@@ -638,7 +609,7 @@ impl Exec {
                     .borrow()
                     .exec_internal(s, right, None, &self.scope, &self.arena)?
                     .ok_or(Error::Domain)?
-                    .to_function(self.arena.clone(), self.scope.clone())?
+                    .to_function()?
             } else {
                 self.exec_train(body)?
             };

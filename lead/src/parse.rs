@@ -150,9 +150,7 @@ impl<'a> Parser<'a> {
             String => self.consume_primitive_string(t.1),
             Symbol if t.1 == "[" => self.maybe_assign_destruct(),
             Symbol | CloseBracket => {
-                let f = symbols::Symbol::get_symbol(t.1)
-                    .unwrap()
-                    .getfn(self.arena.clone(), self.scope.clone());
+                let f = symbols::Symbol::get_symbol(t.1).unwrap().getfn();
                 Ok(Node::Function(f))
             }
             // separate first numbers for rank
@@ -193,8 +191,7 @@ impl<'a> Parser<'a> {
     }
 
     fn maybe_tag(&mut self) -> Status<Node<'a>> {
-        let sym =
-            symbols::Symbol::get_symbol("[").unwrap().getfn(self.arena.clone(), self.scope.clone());
+        let sym = symbols::Symbol::get_symbol("[").unwrap().getfn();
 
         // A bit of a hack, but whatever
         if let Some(next) =
@@ -224,8 +221,7 @@ impl<'a> Parser<'a> {
     }
 
     fn maybe_assign_destruct(&mut self) -> Status<Node<'a>> {
-        let sym =
-            symbols::Symbol::get_symbol("[").unwrap().getfn(self.arena.clone(), self.scope.clone());
+        let sym = symbols::Symbol::get_symbol("[").unwrap().getfn();
         let mut v = Vec::new();
         let start = self.i;
         if let (TokenTag::Literal, n) = &self.orig[self.i] {
@@ -471,7 +467,7 @@ impl<'a> Parser<'a> {
             self.tokens.next();
             self.i += 1;
         }
-        Ok(Node::Function(generate_block(nodes, child, self.arena.clone())))
+        Ok(Node::Function(generate_block(nodes, child)))
     }
 
     #[inline]
