@@ -88,24 +88,16 @@ where
     let from;
     let values: Vec<List> = if no_swap {
         from = (a.dims(), a.rank(), r[0]);
-        left.iter()
+        left.into_iter()
             .zip(right.iter().cycle())
-            .map(|(l, r)| {
-                let l = l.clone();
-                let r = r.clone();
-                f(l, r)
-            })
+            .map(|(l, r)| f(l, r.clone()))
             .collect::<Status<_>>()?
     } else {
         from = (b.dims(), b.rank(), r[1]);
         right
-            .iter()
+            .into_iter()
             .zip(left.iter().cycle())
-            .map(|(r, l)| {
-                let l = l.clone();
-                let r = r.clone();
-                f(l, r)
-            })
+            .map(|(r, l)| f(l.clone(), r))
             .collect::<Status<_>>()?
     };
 
