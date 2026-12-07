@@ -35,7 +35,9 @@ macro_rules! for_1 {
             let lists = $a.list();
             let size = $a.rank()[0];
             #[allow(unused_unsafe)]
-            unsafe { ::std::hint::assert_unchecked(lists.len() % size == 0) };
+            unsafe {
+                ::std::hint::assert_unchecked(lists.len() % size == 0)
+            };
             for i in 0..lists.len() / size {
                 let $v = &lists[i * size..i * size + size];
                 let $r = size;
@@ -196,6 +198,52 @@ macro_rules! maybe_apply {
             $o.rd,
             $body
         )
+    };
+
+    ([op] $o:ident, $a:ident, $body:expr) => {
+        unsafe {
+            if !$a.is_list() || $o.rm as usize >= $a.as_list_unchecked().dims() {
+                (|| $body)()
+            } else {
+                #[allow(unused_mut)]
+                $crate::utils::function::apply_loosem(
+                    $o.a,
+                    $a.to_list_unchecked(),
+                    $o.rm,
+                    |$a| {
+                        let mut $a = Type::List($a);
+                        $body
+                    }?.to_list(),
+                )
+                .map(Type::from)
+            }
+        }
+    };
+
+    ([op] $o:ident, $a:ident, $b:ident, $body:expr) => {
+        unsafe {
+            if !$a.is_list()
+                || !$b.is_list()
+                || $o.rd[0] as usize >= $a.as_list_unchecked().dims()
+                    && $o.rd[1] as usize >= $b.as_list_unchecked().dims()
+            {
+                (|| $body)()
+            } else {
+                #[allow(unused_mut)]
+                $crate::utils::function::apply_loosed(
+                    $o.a,
+                    $a.to_list_unchecked(),
+                    $b.to_list_unchecked(),
+                    $o.rd,
+                    |$a, $b| {
+                        let mut $a = Type::List($a);
+                        let mut $b = Type::List($b);
+                        $body
+                    }?.to_list(),
+                )
+                .map(Type::from)
+            }
+        }
     };
 }
 

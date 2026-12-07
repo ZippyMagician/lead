@@ -1,8 +1,9 @@
 use std::hint::unreachable_unchecked;
 use std::mem::take;
+use std::rc::Rc;
 
 use crate::builtins::operators::Operator;
-use crate::function::{Function, function};
+use crate::function::{Callable, Function, Rank, function};
 use crate::parse::{Assignment, Node};
 use crate::scope::Scope;
 use crate::types::Type;
@@ -19,7 +20,7 @@ pub struct Exec {
 
     pub silent: bool,
     pub(crate) block: bool,
-    pub(crate) reference: Option<Vec<Node<'static>>>,
+    pub(crate) reference: Option<(Rc<Callable>, Rank)>,
     pub right: Option<Type>,
 }
 
@@ -35,6 +36,11 @@ impl Exec {
     }
 
     #[inline]
+    pub fn pass_reference(&mut self, v: Rc<Callable>, r: Rank) {
+        self.reference = Some((v, r));
+    }
+
+    #[inline]
     pub(crate) fn run_gc(&self) {
         let mut a = self.arena.borrow_mut();
         if a.should_collect() {
@@ -46,13 +52,6 @@ impl Exec {
     pub fn exec<'a>(&mut self, mut node_lines: Vec<Node<'a>>) -> Status {
         let mut current = Vec::new();
         node_lines.push(Node::Line);
-        if self.block && self.reference.is_none() {
-            // SAFETY: Nodes lifetimes refer to &'a str, which are slices of a leaked input string.
-            // Therefore, they will always point to data that exists until the end of the program.
-            self.reference = Some(unsafe {
-                std::mem::transmute::<Vec<Node<'a>>, Vec<Node<'static>>>(node_lines.clone())
-            });
-        }
         for node in node_lines {
             if matches!(node, Node::Line) {
                 self.exec_line(take(&mut current))?;
@@ -398,12 +397,12 @@ impl Exec {
                 Ok(List::empty().into())
             } else*/
             {
-                let f = s.borrow().get("v").unwrap().to_function().unwrap();
+                let (v, r) = self.reference.as_ref().unwrap();
                 // TODO: Check for maps, support alternate calls for blocks
                 if let Some(left) = left {
-                    f.dyadic_call(&self.arena, &self.scope, left, right).map(Type::from)
+                    v.dyadic_callr(&self.arena, &self.scope, *r, left, right).map(Type::from)
                 } else {
-                    f.monadic_call(&self.arena, &self.scope, right).map(Type::from)
+                    v.monadic_callr(&self.arena, &self.scope, *r, right).map(Type::from)
                 }
             }
         } else {
@@ -518,7 +517,12 @@ impl Exec {
             } else if let Node::Op(o, l, r) = n {
                 f = self.exec_operator(o, *l, *r)?;
             } else if let Node::Literal(n) = n {
-                f = self.scope.borrow().get(n).ok_or(Error::Scope)?.to_function()?;
+                if self.block && n == "v" {
+                    let (v, r) = self.reference.as_ref().unwrap();
+                    f = Function::Callable(v.clone(), *r);
+                } else {
+                    f = self.scope.borrow().get(n).ok_or(Error::Scope)?.to_function()?;
+                }
             } else if let Node::LiteralInternal(s) = n {
                 f = self.scope.borrow().internals.borrow().get(s)?.clone().to_function()?;
             } else if let Node::Group(g) = n {
@@ -722,6 +726,11 @@ impl Exec {
         } else if let Node::Group(g) = node {
             Ok(Type::Function(self.exec_train(g)?))
         } else if let Node::Literal(name) = node {
+            if self.block && name == "v" {
+                let (v, r) = self.reference.as_ref().unwrap();
+                return Ok(Type::Function(Function::Callable(v.clone(), *r)));
+            }
+
             let t = self.scope.borrow().get(name).ok_or(Error::Scope)?;
             Ok(t)
         } else if let Node::LiteralInternal(name) = node {

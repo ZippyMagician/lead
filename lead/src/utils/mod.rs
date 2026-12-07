@@ -10,7 +10,7 @@ use std::fmt::Write;
 use std::hint::assert_unchecked;
 use std::rc::Rc;
 
-use super::function::{Callable, Function};
+use super::function::{Callable, Function, Rank};
 use super::parse::Node;
 use super::scope::Scope;
 use super::types::Type;
@@ -72,7 +72,10 @@ pub fn generate_block(nodes: Vec<Node<'_>>, scope: Scope) -> Function {
     // SAFETY: All inputs are leaked by the Lexer, and all Nodes take slices from that input.
     let n: Vec<Node<'static>> = unsafe { std::mem::transmute(nodes) };
 
-    Function::Callable(Rc::new(Callable { f: Rc::new(n), rm: 99, rd: [99, 99], s: scope }))
+    Function::Callable(
+        Rc::new(Callable { f: Rc::new(n), rm: 99, rd: [99, 99], s: scope }),
+        Rank { m: 99, d: [99, 99] },
+    )
 }
 
 // BOXES_TL = 0, 3, 0, 3, 0, 3, 0, 3, 1, 4, 1, 4, 1, 4, 1, 4

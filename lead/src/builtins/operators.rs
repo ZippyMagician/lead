@@ -112,8 +112,8 @@ pub(crate) fn over_rank(l: Type, r: Type) -> Status<Function> {
             if n < 0 {
                 return err!(Domain);
             }
-            l.apply_rm(n as u8);
-            l.apply_rd([n as u8, n as u8]);
+            let n = n as u8;
+            Ok(l.apply_r(n, [n, n]))
         } else if r.len() == 2 {
             let mut a;
             let mut b;
@@ -130,20 +130,18 @@ pub(crate) fn over_rank(l: Type, r: Type) -> Status<Function> {
             if a < 0 || b < 0 {
                 return err!(Domain);
             }
-            l.apply_rd([a as u8, b as u8]);
+            Ok(l.apply_rd([a as u8, b as u8]))
         } else {
-            return err!(Domain);
+            err!(Domain)
         }
-        Ok(l)
     } else {
         let l = unsafe { l.to_function_unchecked() };
         let r = unsafe { r.to_function_unchecked() };
-        Ok(function!(
-            @op; move |a, b, o| l.call_fn(o.a, o.s,
-                r.monadic_call(o.a, o.s, a)?,
-                b.map(|b| r.monadic_call(o.a, o.s, b)).transpose()?,
-            )
-        ))
+        Ok(function!(move |a, b, o| if let Some(b) = b {
+            l.dyadic_call(o.a, o.s, r.monadic_call(o.a, o.s, a)?, r.monadic_call(o.a, o.s, b)?)
+        } else {
+            l.monadic_call(o.a, o.s, r.monadic_call(o.a, o.s, a)?)
+        }))
     }
 }
 
@@ -152,69 +150,65 @@ pub fn otherwise(l: Type, b: Type) -> Status<Function> {
     let f = l.to_function()?;
 
     if b.is_instant() {
-        Ok(function!(
-            @op; move |a, bb, o| {
-                let mut f = f.clone();
-                if let Some(bb) = bb {
-                    if o.rd != [99, 99] {
-                        std::hint::cold_path();
-                        f = f.apply_rd(o.rd);
-                    }
-                    match f.dyadic_call(o.a, o.s, a, bb) {
-                        Err(_) => Ok(b.clone()),
-                        ok => ok,
-                    }
-                } else {
-                    if o.rm != 99 {
-                        std::hint::cold_path();
-                        f = f.apply_rm(o.rm);
-                    }
-                    match f.monadic_call(o.a, o.s, a) {
-                        Err(_) => Ok(b.clone()),
-                        ok => ok,
-                    }
+        Ok(function!(99, [99, 99], move |a, bb, o| {
+            let mut f = f.clone();
+            if let Some(bb) = bb {
+                if o.rd != [99, 99] {
+                    std::hint::cold_path();
+                    f = f.apply_rd(o.rd);
+                }
+                match f.dyadic_call(o.a, o.s, a, bb) {
+                    Err(_) => Ok(b.clone()),
+                    ok => ok,
+                }
+            } else {
+                if o.rm != 99 {
+                    std::hint::cold_path();
+                    f = f.apply_rm(o.rm);
+                }
+                match f.monadic_call(o.a, o.s, a) {
+                    Err(_) => Ok(b.clone()),
+                    ok => ok,
                 }
             }
-        ))
+        }))
     } else {
         let of = unsafe { b.to_function_unchecked() };
-        Ok(function!(
-            @op; move |a, bb, o| {
-                if let Some(bb) = bb {
-                    if o.rd != [99, 99] {
-                        let f = f.apply_rd(o.rd);
-                        match f.dyadic_call(o.a, o.s, a.clone(), bb.clone()) {
-                            Err(_) => {
-                                let of = of.apply_rd(o.rd);
-                                of.dyadic_call(o.a, o.s, a, bb)
-                            }
-                            ok => ok,
+        Ok(function!(99, [99, 99], move |a, bb, o| {
+            if let Some(bb) = bb {
+                if o.rd != [99, 99] {
+                    let f = f.apply_rd(o.rd);
+                    match f.dyadic_call(o.a, o.s, a.clone(), bb.clone()) {
+                        Err(_) => {
+                            let of = of.apply_rd(o.rd);
+                            of.dyadic_call(o.a, o.s, a, bb)
                         }
-                    } else {
-                        match f.dyadic_call(o.a, o.s, a.clone(), bb.clone()) {
-                            Err(_) => of.dyadic_call(o.a, o.s, a, bb),
-                            ok => ok,
-                        }
+                        ok => ok,
                     }
                 } else {
-                    if o.rm != 99 {
-                        let f = f.apply_rm(o.rm);
-                        match f.monadic_call(o.a, o.s, a.clone()) {
-                            Err(_) => {
-                                let of = of.apply_rm(o.rm);
-                                of.monadic_call(o.a, o.s, a)
-                            }
-                            ok => ok,
+                    match f.dyadic_call(o.a, o.s, a.clone(), bb.clone()) {
+                        Err(_) => of.dyadic_call(o.a, o.s, a, bb),
+                        ok => ok,
+                    }
+                }
+            } else {
+                if o.rm != 99 {
+                    let f = f.apply_rm(o.rm);
+                    match f.monadic_call(o.a, o.s, a.clone()) {
+                        Err(_) => {
+                            let of = of.apply_rm(o.rm);
+                            of.monadic_call(o.a, o.s, a)
                         }
-                    } else {
-                        match f.monadic_call(o.a, o.s, a.clone()) {
-                            Err(_) => of.monadic_call(o.a, o.s, a),
-                            ok => ok,
-                        }
+                        ok => ok,
+                    }
+                } else {
+                    match f.monadic_call(o.a, o.s, a.clone()) {
+                        Err(_) => of.monadic_call(o.a, o.s, a),
+                        ok => ok,
                     }
                 }
             }
-        ))
+        }))
     }
 }
 
@@ -222,7 +216,7 @@ pub fn otherwise(l: Type, b: Type) -> Status<Function> {
 pub fn fold(f: Type) -> Status<Function> {
     let f = f.to_function()?;
 
-    Ok(function!(1, [0, 99], true, true, move |a, b, o| {
+    Ok(function!(1, [0, 99], move |a, b, o| {
         if let Some(b) = b { each::reduce_groups(&f, a, b, o) } else { each::reduce(&f, a, o) }
     }))
 }
@@ -230,7 +224,7 @@ pub fn fold(f: Type) -> Status<Function> {
 #[inline]
 pub(crate) fn scan_table(f: Type) -> Status<Function> {
     let f = f.to_function()?;
-    Ok(function!(move |a, b, o| {
+    Ok(function!(99, [99, 99], move |a, b, o| {
         if let Some(b) = b { each::table(&f, a, b, o) } else { each::scan(&f, a, o) }
     }))
 }
@@ -240,9 +234,9 @@ pub(crate) fn tie_commute(f: Type) -> Status<Function> {
     let f = f.to_function()?;
     Ok(function!(move |a, b, o| {
         if let Some(b) = b {
-            f.apply_rd(o.rd).dyadic_call(o.a, o.s, b, a)
+            f.dyadic_call(o.a, o.s, b, a)
         } else {
-            f.apply_rd([o.rm, o.rm]).dyadic_call(o.a, o.s, a.clone(), a)
+            f.dyadic_call(o.a, o.s, a.clone(), a)
         }
     }))
 }
@@ -250,19 +244,21 @@ pub(crate) fn tie_commute(f: Type) -> Status<Function> {
 #[inline]
 pub(crate) fn each(f: Type) -> Status<Function> {
     let f = f.to_function()?;
-    Ok(function!(move |a, b, o| {
-        let mut f = f.clone();
+    Ok(function!(99, [99, 99], move |a, b, o| {
         let keys_a = if a.is_map() { a.to_map()?.key_values(o.a) } else { a.to_list() }?;
         if let Some(b) = b {
             let keys_b = if b.is_map() { b.to_map()?.key_values(o.a) } else { b.to_list() }?;
             let da = usize::max(1, usize::min(o.rd[0] as usize, keys_a.dims()));
             let db = usize::max(1, usize::min(o.rd[1] as usize, keys_b.dims()));
-            f = f.apply_rd([da as u8 - 1, db as u8 - 1]);
-            f.dyadic_call(o.a, o.s, Type::List(keys_a), Type::List(keys_b))
+            f.apply_rd([da as u8 - 1, db as u8 - 1]).dyadic_call(
+                o.a,
+                o.s,
+                Type::List(keys_a),
+                Type::List(keys_b),
+            )
         } else {
             let da = usize::max(1, usize::min(o.rm as usize, keys_a.dims()));
-            f = f.apply_rm(da as u8 - 1);
-            f.monadic_call(o.a, o.s, Type::List(keys_a))
+            f.apply_rm(da as u8 - 1).monadic_call(o.a, o.s, Type::List(keys_a))
         }
     }))
 }
@@ -270,7 +266,7 @@ pub(crate) fn each(f: Type) -> Status<Function> {
 #[inline]
 pub(crate) fn eachatom(f: Type) -> Status<Function> {
     let f = f.to_function()?;
-    Ok(function!(0, [0, 0], true, true, move |a, b, o| {
+    Ok(function!(0, [0, 0], move |a, b, o| {
         if let Some(b) = b {
             each::each_atom_dyad(&f, a, b, o)
         } else {
@@ -289,7 +285,7 @@ pub(crate) fn repeat_until(l: Type, r: Type) -> Status<Function> {
             return err!(Domain);
         }
 
-        Ok(function!(move |mut a, b, o| {
+        Ok(function!(99, [99, 99], move |mut a, b, o| {
             let mut f = f.clone();
             if let Some(mut b) = b {
                 if o.rd != [99, 99] {
@@ -317,7 +313,7 @@ pub(crate) fn repeat_until(l: Type, r: Type) -> Status<Function> {
             }
         }
 
-        Ok(function!(move |a, b, o| {
+        Ok(function!(99, [99, 99], move |a, b, o| {
             let mut f = f.clone();
             if let Some(b) = b {
                 if o.rd != [99, 99] {
@@ -353,7 +349,7 @@ pub(crate) fn repeat_until(l: Type, r: Type) -> Status<Function> {
         }))
     } else if r.is_function() {
         let cond = unsafe { r.as_function_unchecked().clone() };
-        Ok(function!(move |mut a, b, o| {
+        Ok(function!(99, [99, 99], move |mut a, b, o| {
             let mut f = f.clone();
             if let Some(b) = b {
                 if o.rd != [99, 99] {
