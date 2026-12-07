@@ -4,14 +4,12 @@ use std::rc::Rc;
 
 use crate::builtins::symbols::Symbol;
 use crate::parse::Node;
-use crate::scope::Scope;
+use crate::scope::{Guard, Scope};
 use crate::types::Type;
 use crate::types::list::List;
 use crate::utils::Arena;
 use crate::utils::error::Status;
 use crate::utils::function::*;
-
-use rustc_hash::FxHashMap;
 
 thread_local! {
     /// Used by `Callable`
@@ -179,43 +177,37 @@ impl Derived {
 impl Callable {
     #[inline(never)]
     pub fn monadic_callr(self: &Rc<Self>, ar: &Arena, _: &Scope, r: Rank, a: Type) -> Status<Type> {
-        let sc = self.s.clone();
-        let mut s = sc.borrow_mut();
+        let guard = Guard::open(&self.s);
         // See comment below
-        let mut new = FxHashMap::default();
-        new = s.swap_inner(new);
         let mut e = crate::exec::Exec::new_imm(ar.clone(), self.s.clone());
         e.pass_reference(self.clone(), r);
         if a.is_list() && (r.m as usize) < unsafe { a.as_list_unchecked().dims() } {
-            drop(s);
             let Type::List(a) = a else { unreachable!() };
             let res = apply_loosem(ar, a, r.m, |y| {
-                let mut s = sc.borrow_mut();
+                guard.reset();
+                let mut s = self.s.borrow_mut();
+                s.clear_inner();
                 s.set_instant_static("y", y);
                 drop(s);
 
                 let mut buf = BUFFER.with(|p| p.borrow_mut().pop()).unwrap_or_default();
-                e.exec_block(&self.f, &mut buf)?;
+                let res = e.exec_block(&self.f, &mut buf);
                 buf.clear();
                 BUFFER.with(|p| p.borrow_mut().push(buf));
 
-                let mut s = self.s.borrow_mut();
-                _ = s.swap_inner(FxHashMap::default());
+                _ = res?;
                 e.right.take().unwrap_or_else(|| List::empty().into()).to_list()
             });
-            _ = self.s.borrow_mut().swap_inner(new);
             res.map(Type::from)
         } else {
-            s.set_static("y", a);
-            drop(s);
+            self.s.borrow_mut().set_static("y", a);
 
             let mut buf = BUFFER.with(|p| p.borrow_mut().pop()).unwrap_or_default();
-            e.exec_block(&self.f, &mut buf)?;
+            let res = e.exec_block(&self.f, &mut buf);
             buf.clear();
             BUFFER.with(|p| p.borrow_mut().push(buf));
-            // Each call of a block uses the same parent/child relationships, but shouldn't share scopes
-            // between calls. Each call has a "fresh" scope
-            _ = self.s.borrow_mut().swap_inner(new);
+
+            _ = res?;
             Ok(e.right.unwrap_or_else(|| List::empty().into()))
         }
     }
@@ -224,11 +216,7 @@ impl Callable {
     pub fn dyadic_callr(
         self: &Rc<Self>, ar: &Arena, _: &Scope, r: Rank, a: Type, b: Type,
     ) -> Status<Type> {
-        let sc = self.s.clone();
-        let mut s = sc.borrow_mut();
-        // See comment below
-        let mut new = FxHashMap::default();
-        new = s.swap_inner(new);
+        let guard = Guard::open(&self.s);
         let mut e = crate::exec::Exec::new_imm(ar.clone(), self.s.clone());
         e.pass_reference(self.clone(), r);
         if a.is_list()
@@ -236,37 +224,35 @@ impl Callable {
             && ((r.d[0] as usize) < unsafe { a.as_list_unchecked().dims() }
                 || (r.d[1] as usize) < unsafe { b.as_list_unchecked().dims() })
         {
-            drop(s);
             let (Type::List(a), Type::List(b)) = (a, b) else { unreachable!() };
             let res = apply_loosed(ar, a, b, r.d, |x, y| {
-                let mut s = sc.borrow_mut();
+                guard.reset();
+                let mut s = self.s.borrow_mut();
                 s.set_instant_static("x", x);
                 s.set_instant_static("y", y);
                 drop(s);
 
                 let mut buf = BUFFER.with(|p| p.borrow_mut().pop()).unwrap_or_default();
-                e.exec_block(&self.f, &mut buf)?;
+                let res = e.exec_block(&self.f, &mut buf);
                 buf.clear();
                 BUFFER.with(|p| p.borrow_mut().push(buf));
 
-                let mut s = self.s.borrow_mut();
-                _ = s.swap_inner(FxHashMap::default());
+                _ = res?;
                 e.right.take().unwrap_or_else(|| List::empty().into()).to_list()
             });
-            _ = self.s.borrow_mut().swap_inner(new);
             res.map(Type::from)
         } else {
+            let mut s = self.s.borrow_mut();
             s.set_static("x", a);
             s.set_static("y", b);
             drop(s);
 
             let mut buf = BUFFER.with(|p| p.borrow_mut().pop()).unwrap_or_default();
-            e.exec_block(&self.f, &mut buf)?;
+            let res = e.exec_block(&self.f, &mut buf);
             buf.clear();
             BUFFER.with(|p| p.borrow_mut().push(buf));
-            // Each call of a block uses the same parent/child relationships, but shouldn't share scopes
-            // between calls. Each call has a "fresh" scope
-            _ = self.s.borrow_mut().swap_inner(new);
+
+            _ = res?;
             Ok(e.right.unwrap_or_else(|| List::empty().into()))
         }
     }

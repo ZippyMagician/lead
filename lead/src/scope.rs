@@ -21,6 +21,8 @@ pub fn new_scope() -> Scope {
 thread_local! {
     /// For leaking to static strs :-)
     static NAMES: RefCell<FxHashSet<&'static str>> = RefCell::new(FxHashSet::default());
+    /// For `Guard`, used by `Callable`... ran into some annoying bugs with values being lost
+    static MAPS: RefCell<Vec<FxHashMap<&'static str, Type>>> = const { RefCell::new(Vec::new()) };
 }
 
 pub fn mstat(s: &str) -> &'static str {
@@ -65,7 +67,7 @@ impl ScopeInternal {
     pub fn get(&self, name: &str) -> Option<Type> {
         match self.env.get(name) {
             Some(t) => Some(t.clone()),
-            None => self.parent.as_ref()?.borrow().get(name)
+            None => self.parent.as_ref()?.borrow().get(name),
         }
     }
 
@@ -160,6 +162,46 @@ impl Debug for ScopeInternal {
         }
 
         write!(f, " -> {:?}", self.env)
+    }
+}
+
+const MAX_SIZE: usize = 64;
+const MAX_CAP: usize = 64;
+
+/// Guards scope, swaps back on `Drop`
+pub struct Guard<'a> {
+    scope: &'a Scope,
+    // Option so I can take when dropping
+    save: Option<FxHashMap<&'static str, Type>>,
+}
+
+impl<'a> Guard<'a> {
+    #[inline]
+    pub fn open(scope: &'a Scope) -> Self {
+        let new = MAPS.with(|p| p.borrow_mut().pop()).unwrap_or_default();
+        let save = scope.borrow_mut().swap_inner(new);
+        Guard { scope, save: Some(save) }
+    }
+
+    #[inline]
+    pub fn reset(&self) {
+        self.scope.borrow_mut().clear_inner();
+    }
+}
+
+impl Drop for Guard<'_> {
+    #[inline]
+    fn drop(&mut self) {
+        let mut used = self.scope.borrow_mut().swap_inner(self.save.take().unwrap());
+        used.clear();
+        if used.capacity() <= MAX_CAP {
+            MAPS.with(|p| {
+                let mut p = p.borrow_mut();
+                if p.len() < MAX_SIZE {
+                    p.push(used);
+                }
+            });
+        }
     }
 }
 
