@@ -223,11 +223,7 @@ pub fn fold(f: Type) -> Status<Function> {
     let f = f.to_function()?;
 
     Ok(function!(1, [0, 99], true, true, move |a, b, o| {
-        if let Some(b) = b {
-            each::reduce_groups(&f, a, b, o)
-        } else {
-            each::reduce(&f, a, o)
-        }
+        if let Some(b) = b { each::reduce_groups(&f, a, b, o) } else { each::reduce(&f, a, o) }
     }))
 }
 
@@ -235,11 +231,7 @@ pub fn fold(f: Type) -> Status<Function> {
 pub(crate) fn scan_table(f: Type) -> Status<Function> {
     let f = f.to_function()?;
     Ok(function!(move |a, b, o| {
-        if let Some(b) = b {
-            each::table(&f, a, b, o)
-        } else {
-            each::scan(&f, a, o)
-        }
+        if let Some(b) = b { each::table(&f, a, b, o) } else { each::scan(&f, a, o) }
     }))
 }
 
@@ -248,9 +240,9 @@ pub(crate) fn tie_commute(f: Type) -> Status<Function> {
     let f = f.to_function()?;
     Ok(function!(move |a, b, o| {
         if let Some(b) = b {
-            f.dyadic_call(o.a, o.s, b, a)
+            f.apply_rd(o.rd).dyadic_call(o.a, o.s, b, a)
         } else {
-            f.dyadic_call(o.a, o.s, a.clone(), a)
+            f.apply_rd([o.rm, o.rm]).dyadic_call(o.a, o.s, a.clone(), a)
         }
     }))
 }

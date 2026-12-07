@@ -11,6 +11,7 @@ use crate::utils::Arena;
 use crate::utils::error::Status;
 use crate::utils::function::*;
 
+#[derive(Clone, Copy, Debug)]
 pub enum MonadImpl {
     Applied(fn(List, &Opts) -> Status<List>),
     AppliedGeneral(fn(Type, &Opts) -> Status<Type>),
@@ -18,6 +19,7 @@ pub enum MonadImpl {
     Nil(fn(List, &Opts) -> Status<List>),
 }
 
+#[derive(Clone, Copy, Debug)]
 pub enum DyadImpl {
     Applied(fn(List, List, &Opts) -> Status<List>),
     AppliedGeneral(fn(Type, Type, &Opts) -> Status<Type>),
@@ -25,6 +27,7 @@ pub enum DyadImpl {
     Nil(fn(List, List, &Opts) -> Status<List>),
 }
 
+#[derive(Clone, Copy, Debug)]
 pub struct Def {
     pub m: (MonadImpl, u8),
     pub d: (DyadImpl, [u8; 2]),
@@ -38,16 +41,27 @@ pub struct Builtin {
 }
 
 impl Builtin {
+    #[inline]
     pub fn new(s: Symbol) -> Self {
         let d = s.def();
         Self { s, rm: d.m.1, rd: d.d.1 }
     }
 
+    #[inline]
     pub fn with_rm(mut self, rm: u8) -> Self {
         self.rm = rm;
         self
     }
+
+    #[inline]
     pub fn with_rd(mut self, rd: [u8; 2]) -> Self {
+        self.rd = rd;
+        self
+    }
+
+    #[inline]
+    pub fn with_r(mut self, rm: u8, rd: [u8; 2]) -> Self {
+        self.rm = rm;
         self.rd = rd;
         self
     }
@@ -136,7 +150,10 @@ impl Callable {
                 e.exec(
                     <Rc<Vec<Node<'static>>> as Borrow<Vec<Node<'static>>>>::borrow(&self.f).clone(),
                 )?;
-                _ = self.s.borrow_mut().swap_inner(std::collections::HashMap::new());
+
+                let mut s = self.s.borrow_mut();
+                _ = s.swap_inner(std::collections::HashMap::new());
+                s.set_function("v", Function::Callable(self.clone())); // need to reset `v`
                 e.right.take().unwrap_or(List::empty().into()).to_list()
             });
             _ = self.s.borrow_mut().swap_inner(new);
@@ -178,7 +195,10 @@ impl Callable {
                 e.exec(
                     <Rc<Vec<Node<'static>>> as Borrow<Vec<Node<'static>>>>::borrow(&self.f).clone(),
                 )?;
-                _ = self.s.borrow_mut().swap_inner(std::collections::HashMap::new());
+
+                let mut s = self.s.borrow_mut();
+                _ = s.swap_inner(std::collections::HashMap::new());
+                s.set_function("v", Function::Callable(self.clone())); // need to reset `v`
                 e.right.take().unwrap_or(List::empty().into()).to_list()
             });
             _ = self.s.borrow_mut().swap_inner(new);
@@ -330,6 +350,28 @@ impl Function {
             Self::Callable(c) => {
                 let mut n = (**c).clone();
                 n.rd = rd;
+                Self::Callable(Rc::new(n))
+            }
+        }
+    }
+
+    #[inline]
+    pub fn apply_r(&self, rm: u8, rd: [u8; 2]) -> Self {
+        match self {
+            Self::Builtin(b) => Self::Builtin(b.with_r(rm, rd)),
+            Self::Derived(d) => {
+                let mut n = (**d).clone();
+                (n.rm, n.rd) = (rm, rd);
+                Self::Derived(Rc::new(n))
+            }
+            Self::Generic(d) => {
+                let mut n = (**d).clone();
+                (n.rm, n.rd) = (rm, rd);
+                Self::Generic(Rc::new(n))
+            }
+            Self::Callable(d) => {
+                let mut n = (**d).clone();
+                (n.rm, n.rd) = (rm, rd);
                 Self::Callable(Rc::new(n))
             }
         }

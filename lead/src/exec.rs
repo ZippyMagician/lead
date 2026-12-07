@@ -648,7 +648,6 @@ impl Exec {
         let list = self.exec_instant(*cond)?.to_list()?;
         line.drain(*i..);
         if list.is_truthy() {
-            line.reserve(body.len());
             line.extend(body);
         } else {
             line.extend(otherwise);
