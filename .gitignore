@@ -9,5 +9,8 @@ history.txt
 /test/*.so
 /tmp
 
+*.out
+vgcore*
+
 # Offline
 /vendor

@@ -520,12 +520,20 @@ impl<T: Scalar> From<Array<T>> for List {
 
 // TODO: Various functions implemented for `List`
 
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 #[repr(C)]
 pub struct Array<T: Scalar> {
     pub(crate) ds: usize,
     pub(crate) rk: SmallVec<[usize; INLINE_SIZE]>,
     pub(crate) dt: Scalars<T>,
+}
+
+// Thanks `smallvec`, very nice.
+impl<T: Scalar> Clone for Array<T> {
+    #[inline]
+    fn clone(&self) -> Self {
+        Self { ds: self.ds, rk: SmallVec::from_slice(&self.rk), dt: self.dt.clone() }
+    }
 }
 
 impl<T: Scalar> Array<T> {
