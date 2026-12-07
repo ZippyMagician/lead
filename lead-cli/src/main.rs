@@ -35,6 +35,7 @@ struct Args {
     pub debug: bool,
     pub io: i64,
     pub eval: bool,
+    #[cfg(feature = "readline")]
     pub history: OsString,
 
     pub mode: Mode,
@@ -61,7 +62,10 @@ fn help(msg: &str) -> ! {
 fn parse_args() -> Args {
     let mut args: Args = Default::default();
     // Default history file path
-    args.history = home_dir().unwrap_or("".into()).join("lead_history.txt").into();
+    #[cfg(feature = "readline")]
+    {
+        args.history = home_dir().unwrap_or("".into()).join("lead_history.txt").into();
+    }
 
     let mut os_args = std::env::args_os().skip(1);
     while let Some(arg) = os_args.next() {
@@ -78,10 +82,9 @@ fn parse_args() -> Args {
                 args.io = num;
             }
             b"-e" => args.eval = true,
+            #[cfg(feature = "readline")]
             b"-H" | b"-history" => {
-                let Some(path) = os_args.next() else {
-                    help("Missing argument.\n")
-                };
+                let Some(path) = os_args.next() else { help("Missing argument.\n") };
                 args.history = path;
             }
             _ if bytes[0] != b'-' => args.mode = Mode::File(arg),
