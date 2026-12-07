@@ -1,4 +1,4 @@
-use std::borrow::Borrow;
+use std::cell::RefCell;
 use std::fmt::{self, Debug, Display};
 use std::rc::Rc;
 
@@ -10,6 +10,11 @@ use crate::types::list::List;
 use crate::utils::Arena;
 use crate::utils::error::Status;
 use crate::utils::function::*;
+
+thread_local! {
+    /// Used by `Callable`
+    static BUFFER: RefCell<Vec<Vec<Node<'static>>>> = RefCell::new(Vec::new());
+}
 
 #[derive(Clone, Copy, Debug)]
 pub enum MonadImpl {
@@ -101,7 +106,7 @@ pub struct Derived {
 pub struct Callable {
     pub rm: u8,
     pub rd: [u8; 2],
-    pub f: Rc<Vec<crate::parse::Node<'static>>>,
+    pub f: Rc<[crate::parse::Node<'static>]>,
     pub s: Scope,
 }
 
@@ -186,9 +191,11 @@ impl Callable {
                 let mut s = sc.borrow_mut();
                 s.set_instant("y", y);
                 drop(s);
-                e.exec(
-                    <Rc<Vec<Node<'static>>> as Borrow<Vec<Node<'static>>>>::borrow(&self.f).clone(),
-                )?;
+
+                let mut buf = BUFFER.with(|p| p.borrow_mut().pop()).unwrap_or_default();
+                e.exec_block(&self.f, &mut buf)?;
+                buf.clear();
+                BUFFER.with(|p| p.borrow_mut().push(buf));
 
                 let mut s = self.s.borrow_mut();
                 _ = s.swap_inner(std::collections::HashMap::new());
@@ -199,9 +206,11 @@ impl Callable {
         } else {
             s.set("y", a);
             drop(s);
-            e.exec(
-                <Rc<Vec<Node<'static>>> as Borrow<Vec<Node<'static>>>>::borrow(&self.f).clone(),
-            )?;
+
+            let mut buf = BUFFER.with(|p| p.borrow_mut().pop()).unwrap_or_default();
+            e.exec_block(&self.f, &mut buf)?;
+            buf.clear();
+            BUFFER.with(|p| p.borrow_mut().push(buf));
             // Each call of a block uses the same parent/child relationships, but shouldn't share scopes
             // between calls. Each call has a "fresh" scope
             _ = self.s.borrow_mut().swap_inner(new);
@@ -232,9 +241,11 @@ impl Callable {
                 s.set_instant("x", x);
                 s.set_instant("y", y);
                 drop(s);
-                e.exec(
-                    <Rc<Vec<Node<'static>>> as Borrow<Vec<Node<'static>>>>::borrow(&self.f).clone(),
-                )?;
+
+                let mut buf = BUFFER.with(|p| p.borrow_mut().pop()).unwrap_or_default();
+                e.exec_block(&self.f, &mut buf)?;
+                buf.clear();
+                BUFFER.with(|p| p.borrow_mut().push(buf));
 
                 let mut s = self.s.borrow_mut();
                 _ = s.swap_inner(std::collections::HashMap::new());
@@ -246,9 +257,11 @@ impl Callable {
             s.set("x", a);
             s.set("y", b);
             drop(s);
-            e.exec(
-                <Rc<Vec<Node<'static>>> as Borrow<Vec<Node<'static>>>>::borrow(&self.f).clone(),
-            )?;
+
+            let mut buf = BUFFER.with(|p| p.borrow_mut().pop()).unwrap_or_default();
+            e.exec_block(&self.f, &mut buf)?;
+            buf.clear();
+            BUFFER.with(|p| p.borrow_mut().push(buf));
             // Each call of a block uses the same parent/child relationships, but shouldn't share scopes
             // between calls. Each call has a "fresh" scope
             _ = self.s.borrow_mut().swap_inner(new);

@@ -54,7 +54,7 @@ impl Exec {
         node_lines.push(Node::Line);
         for node in node_lines {
             if matches!(node, Node::Line) {
-                self.exec_line(take(&mut current))?;
+                self.exec_line(&mut take(&mut current))?;
                 if !self.block
                     && !self.silent
                     && let Some(v) = self.right.take()
@@ -72,7 +72,7 @@ impl Exec {
     #[cfg(feature = "wasm")]
     pub fn exec_wasm_cli<'a>(&mut self, mut line: Vec<Node<'a>>) -> Status<String> {
         let mut s = String::new();
-        self.exec_line(take(&mut line))?;
+        self.exec_line(&mut take(&mut line))?;
         if let Some(v) = self.right.take() {
             s.push_str(&format!("{}", utils::maybe_utf8(v)?));
         }
@@ -88,7 +88,7 @@ impl Exec {
         node_lines.push(Node::Line);
         for node in node_lines {
             if matches!(node, Node::Line) {
-                self.exec_line(take(&mut current))?;
+                self.exec_line(&mut take(&mut current))?;
                 if let Some(v) = self.right.take() {
                     s.push_str(&format!("{}\n", utils::maybe_utf8(v)?));
                 }
@@ -101,8 +101,17 @@ impl Exec {
         Ok(s)
     }
 
+    pub fn exec_block(&mut self, body: &[Node<'static>], buf: &mut Vec<Node<'static>>) -> Status {
+        for chunk in body.split(|n| matches!(n, Node::Line)) {
+            buf.clear();
+            buf.extend_from_slice(chunk);
+            self.exec_line(buf)?;
+        }
+        Ok(())
+    }
+
     #[inline]
-    fn exec_line<'a>(&mut self, mut line: Vec<Node<'a>>) -> Status {
+    fn exec_line<'a>(&mut self, line: &mut Vec<Node<'a>>) -> Status {
         if line.is_empty() {
             return Ok(());
         }
@@ -114,13 +123,13 @@ impl Exec {
                 Primitive(list) => self.right = Some(list.into()),
                 PrimitiveString(list) => self.right = Some(list.into()),
                 PrimitiveBoxes(list) => self.right = Some(list.into()),
-                Literal(l) => self.right = Some(self.exec_literal(l, &mut line, &mut i)?),
-                LiteralInternal(l) => self.right = self.exec_internal(l, &mut line, &mut i)?,
-                Tag(t) => self.exec_tag(t, &mut line, &mut i)?,
-                Function(f) => self.right = Some(self.exec_function(&f, &mut line, &mut i)?),
+                Literal(l) => self.right = Some(self.exec_literal(l, line, &mut i)?),
+                LiteralInternal(l) => self.right = self.exec_internal(l, line, &mut i)?,
+                Tag(t) => self.exec_tag(t, line, &mut i)?,
+                Function(f) => self.right = Some(self.exec_function(&f, line, &mut i)?),
                 Op(o, l, r) => {
                     let op = self.exec_operator(o, *l, *r)?;
-                    self.right = Some(self.exec_function(&op, &mut line, &mut i)?);
+                    self.right = Some(self.exec_function(&op, line, &mut i)?);
                 }
                 Assign { head, body } => self.exec_assignment(
                     head,
@@ -128,14 +137,14 @@ impl Exec {
                     i > 0 && !utils::is_instant(&line[i - 1], &self.scope),
                 )?,
                 If { cond, body, otherwise } => {
-                    self.exec_if(cond, body, otherwise, &mut line, &mut i)?
+                    self.exec_if(cond, body, otherwise, line, &mut i)?
                 }
                 n @ Group(_) if utils::is_instant(&n, &self.scope) => {
                     self.right = Some(self.exec_instant(n)?)
                 }
                 Group(g) => {
                     let train = self.exec_train(g)?;
-                    self.right = Some(self.exec_function(&train, &mut line, &mut i)?);
+                    self.right = Some(self.exec_function(&train, line, &mut i)?);
                 }
                 n @ Map(_) => self.right = Some(self.exec_instant(n)?),
                 n @ Accessor(_, _) if utils::is_instant(&n, &self.scope) => {
@@ -149,7 +158,7 @@ impl Exec {
                         .get_into(&body[0], &body[1..])
                         .map(|n| unsafe { n.as_function_unchecked() })
                         .ok_or(Error::Domain)?;
-                    self.right = Some(self.exec_function(f, &mut line, &mut i)?);
+                    self.right = Some(self.exec_function(f, line, &mut i)?);
                 }
                 #[cfg(feature = "wasm")]
                 Line => {
@@ -193,20 +202,20 @@ impl Exec {
                 Ok(list)
             }
             Group(mut body) if body.len() == 1 => self.exec_instant(body.remove(0)),
-            Group(body) => {
+            Group(mut body) => {
                 let r = self.right.take();
-                self.exec_line(body)?;
+                self.exec_line(&mut body)?;
                 let out = self.right.take();
                 self.right = r;
-                Ok(out.unwrap_or(List::empty().into()))
+                Ok(out.unwrap_or_else(|| List::empty().into()))
             }
-            If { cond, body, otherwise } => {
+            If { cond, mut body, mut otherwise } => {
                 let prev = self.right.take();
                 let list = self.exec_instant(*cond)?.to_list()?;
                 if list.is_truthy() {
-                    self.exec_line(body)?;
+                    self.exec_line(&mut body)?;
                 } else {
-                    self.exec_line(otherwise)?;
+                    self.exec_line(&mut otherwise)?;
                 }
                 let res = self.right.take();
                 self.right = prev;
@@ -374,7 +383,6 @@ impl Exec {
     fn exec_literal<'a>(
         &mut self, name: &'a str, list: &mut Vec<Node<'a>>, i: &mut usize,
     ) -> Status<Type> {
-        let s = self.scope.clone();
         if self.block && name == "v" {
             if self.right.is_none() {
                 return err!(Argument);
@@ -406,7 +414,7 @@ impl Exec {
                 }
             }
         } else {
-            let typ = s.borrow().get(name).ok_or(Error::Scope)?;
+            let typ = self.scope.borrow().get(name).ok_or(Error::Scope)?;
             if typ.is_function() {
                 let f = unsafe { typ.as_function_unchecked() };
                 self.exec_function(f, list, i)

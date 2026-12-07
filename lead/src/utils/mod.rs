@@ -73,7 +73,7 @@ pub fn generate_block(nodes: Vec<Node<'_>>, scope: Scope) -> Function {
     let n: Vec<Node<'static>> = unsafe { std::mem::transmute(nodes) };
 
     Function::Callable(
-        Rc::new(Callable { f: Rc::new(n), rm: 99, rd: [99, 99], s: scope }),
+        Rc::new(Callable { f: n.into(), rm: 99, rd: [99, 99], s: scope }),
         Rank { m: 99, d: [99, 99] },
     )
 }
