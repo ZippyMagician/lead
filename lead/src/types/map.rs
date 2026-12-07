@@ -1,20 +1,20 @@
-use std::collections::HashMap;
 use std::fmt::{self, Display};
 
 use super::Type;
 use super::list::{Array, List};
 use super::scalar::{self, Boxed};
 use crate::function::Function;
-use crate::scope::Scope;
+use crate::scope::{Scope, mstat};
 use crate::utils;
 use crate::utils::error::Status;
 
+use rustc_hash::FxHashMap;
 use typed_arena::Arena;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[repr(transparent)]
 pub struct Map {
-    pub internal: HashMap<String, Type>,
+    pub internal: FxHashMap<&'static str, Type>,
 }
 
 impl Map {
@@ -26,22 +26,22 @@ impl Map {
 
     #[inline]
     pub fn new() -> Self {
-        Self { internal: HashMap::new() }
+        Self { internal: FxHashMap::default() }
     }
 
     #[inline]
-    pub fn into_inner(self) -> HashMap<String, Type> {
+    pub fn into_inner(self) -> FxHashMap<&'static str, Type> {
         self.internal
     }
 
     #[inline]
-    pub fn insert(&mut self, key: String, value: Type) {
-        self.internal.insert(key.to_string(), value);
+    pub fn insert(&mut self, key: &str, value: Type) {
+        self.internal.insert(mstat(key), value);
     }
 
     #[inline]
-    pub fn insert_function(&mut self, key: String, value: Function) -> Status {
-        self.internal.insert(key.to_string(), Type::Function(value));
+    pub fn insert_function(&mut self, key: &str, value: Function) -> Status {
+        self.internal.insert(mstat(key), Type::Function(value));
         Ok(())
     }
 

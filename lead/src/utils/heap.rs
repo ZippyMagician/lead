@@ -1,10 +1,10 @@
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
 
 use crate::types::Type;
 use crate::types::list::List;
 use crate::types::scalar::Boxed;
 
+use rustc_hash::{FxHashMap, FxHashSet};
 use typed_arena::Arena;
 
 #[derive(Default)]
@@ -53,7 +53,7 @@ impl Heap {
     #[inline]
     pub fn collect(&mut self, mut stack: Vec<Boxed>) {
         // mark
-        let mut marked = HashSet::new();
+        let mut marked = FxHashSet::default();
         while let Some(b) = stack.pop() {
             if marked.insert(b.0) {
                 unsafe {
@@ -98,7 +98,7 @@ impl Heap {
     }
 
     #[inline]
-    pub fn build_trace(&self, env: &HashMap<String, Type>) -> Vec<Boxed> {
+    pub fn build_trace(&self, env: &FxHashMap<&'static str, Type>) -> Vec<Boxed> {
         let live = self.live.borrow();
         let mut trace = Vec::with_capacity(live.len());
         for t in env.values() {

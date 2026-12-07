@@ -650,7 +650,7 @@ pub(super) fn binom(a: Type, b: Type, o: &Opts) -> Status<Type> {
             for (a, b) in a.list().iter().zip(b.list()) {
                 let key = a.unbox().to_string();
                 let value = b.unbox();
-                map.insert(key, value.clone());
+                map.insert(&key, value.clone());
             }
             Ok(Type::Map(map))
         }

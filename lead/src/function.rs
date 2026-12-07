@@ -11,6 +11,8 @@ use crate::utils::Arena;
 use crate::utils::error::Status;
 use crate::utils::function::*;
 
+use rustc_hash::FxHashMap;
+
 thread_local! {
     /// Used by `Callable`
     static BUFFER: RefCell<Vec<Vec<Node<'static>>>> = RefCell::new(Vec::new());
@@ -180,7 +182,7 @@ impl Callable {
         let sc = self.s.clone();
         let mut s = sc.borrow_mut();
         // See comment below
-        let mut new = std::collections::HashMap::new();
+        let mut new = FxHashMap::default();
         new = s.swap_inner(new);
         let mut e = crate::exec::Exec::new_imm(ar.clone(), self.s.clone());
         e.pass_reference(self.clone(), r);
@@ -189,7 +191,7 @@ impl Callable {
             let Type::List(a) = a else { unreachable!() };
             let res = apply_loosem(ar, a, r.m, |y| {
                 let mut s = sc.borrow_mut();
-                s.set_instant("y", y);
+                s.set_instant_static("y", y);
                 drop(s);
 
                 let mut buf = BUFFER.with(|p| p.borrow_mut().pop()).unwrap_or_default();
@@ -198,13 +200,13 @@ impl Callable {
                 BUFFER.with(|p| p.borrow_mut().push(buf));
 
                 let mut s = self.s.borrow_mut();
-                _ = s.swap_inner(std::collections::HashMap::new());
+                _ = s.swap_inner(FxHashMap::default());
                 e.right.take().unwrap_or_else(|| List::empty().into()).to_list()
             });
             _ = self.s.borrow_mut().swap_inner(new);
             res.map(Type::from)
         } else {
-            s.set("y", a);
+            s.set_static("y", a);
             drop(s);
 
             let mut buf = BUFFER.with(|p| p.borrow_mut().pop()).unwrap_or_default();
@@ -225,7 +227,7 @@ impl Callable {
         let sc = self.s.clone();
         let mut s = sc.borrow_mut();
         // See comment below
-        let mut new = std::collections::HashMap::new();
+        let mut new = FxHashMap::default();
         new = s.swap_inner(new);
         let mut e = crate::exec::Exec::new_imm(ar.clone(), self.s.clone());
         e.pass_reference(self.clone(), r);
@@ -238,8 +240,8 @@ impl Callable {
             let (Type::List(a), Type::List(b)) = (a, b) else { unreachable!() };
             let res = apply_loosed(ar, a, b, r.d, |x, y| {
                 let mut s = sc.borrow_mut();
-                s.set_instant("x", x);
-                s.set_instant("y", y);
+                s.set_instant_static("x", x);
+                s.set_instant_static("y", y);
                 drop(s);
 
                 let mut buf = BUFFER.with(|p| p.borrow_mut().pop()).unwrap_or_default();
@@ -248,14 +250,14 @@ impl Callable {
                 BUFFER.with(|p| p.borrow_mut().push(buf));
 
                 let mut s = self.s.borrow_mut();
-                _ = s.swap_inner(std::collections::HashMap::new());
+                _ = s.swap_inner(FxHashMap::default());
                 e.right.take().unwrap_or_else(|| List::empty().into()).to_list()
             });
             _ = self.s.borrow_mut().swap_inner(new);
             res.map(Type::from)
         } else {
-            s.set("x", a);
-            s.set("y", b);
+            s.set_static("x", a);
+            s.set_static("y", b);
             drop(s);
 
             let mut buf = BUFFER.with(|p| p.borrow_mut().pop()).unwrap_or_default();

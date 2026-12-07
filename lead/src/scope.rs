@@ -1,6 +1,5 @@
 use std::borrow::Cow;
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
 use std::fmt::{self, Debug};
 use std::rc::Rc;
 
@@ -10,6 +9,8 @@ use crate::types::list::List;
 use crate::utils::Arena;
 use crate::utils::error::{Error, Status, err};
 
+use rustc_hash::{FxHashMap, FxHashSet};
+
 pub type Scope = Rc<RefCell<ScopeInternal>>;
 
 pub fn new_scope() -> Scope {
@@ -17,17 +18,34 @@ pub fn new_scope() -> Scope {
     Rc::new(RefCell::new(ScopeInternal::new(internals)))
 }
 
+thread_local! {
+    /// For leaking to static strs :-)
+    static NAMES: RefCell<FxHashSet<&'static str>> = RefCell::new(FxHashSet::default());
+}
+
+pub fn mstat(s: &str) -> &'static str {
+    NAMES.with(|n| {
+        let mut n = n.borrow_mut();
+        if let Some(s) = n.get(s) {
+            return *s;
+        }
+        let s: &'static str = Box::leak(s.to_owned().into_boxed_str());
+        n.insert(s);
+        s
+    })
+}
+
 #[derive(Clone, Default)]
 pub struct ScopeInternal {
     parent: Option<Scope>,
     pub(crate) mutate_parent: bool,
-    env: HashMap<String, Type>,
+    env: FxHashMap<&'static str, Type>,
     pub(crate) internals: Rc<RefCell<Internals>>,
 }
 
 impl ScopeInternal {
     fn new(internals: Rc<RefCell<Internals>>) -> Self {
-        Self { parent: None, mutate_parent: false, env: HashMap::new(), internals }
+        Self { parent: None, mutate_parent: false, env: FxHashMap::default(), internals }
     }
 
     pub fn child(parent: Rc<RefCell<Self>>) -> Rc<RefCell<Self>> {
@@ -35,18 +53,20 @@ impl ScopeInternal {
         Rc::new(RefCell::new(Self {
             parent: Some(parent),
             mutate_parent: false,
-            env: HashMap::new(),
+            env: FxHashMap::default(),
             internals,
         }))
     }
 
     pub fn has(&self, name: &str) -> bool {
-        self.env.contains_key(name)
-            || self.parent.as_ref().is_some_and(|s| s.borrow().env.contains_key(name))
+        self.env.contains_key(name) || self.parent.as_ref().is_some_and(|s| s.borrow().has(name))
     }
 
     pub fn get(&self, name: &str) -> Option<Type> {
-        self.env.get(name).cloned().or_else(|| self.parent.as_ref()?.borrow().get(name))
+        match self.env.get(name) {
+            Some(t) => Some(t.clone()),
+            None => self.parent.as_ref()?.borrow().get(name)
+        }
     }
 
     pub fn get_mut(&mut self, name: &str) -> Option<&mut Type> {
@@ -62,7 +82,13 @@ impl ScopeInternal {
             }
         }
 
-        self.env.insert(name.to_string(), t);
+        self.env.insert(mstat(name), t);
+    }
+
+    /// Used by `Callable::*_callr`
+    #[inline]
+    pub fn set_static(&mut self, name: &'static str, t: Type) {
+        self.env.insert(name, t);
     }
 
     pub fn set_instant(&mut self, name: &str, l: List) {
@@ -74,7 +100,13 @@ impl ScopeInternal {
             }
         }
 
-        self.env.insert(name.to_string(), Type::List(l));
+        self.env.insert(mstat(name), Type::List(l));
+    }
+
+    /// Used by `Callable::*_callr`
+    #[inline]
+    pub fn set_instant_static(&mut self, name: &'static str, l: List) {
+        self.env.insert(name, Type::List(l));
     }
 
     pub fn set_function(&mut self, name: &str, f: Function) {
@@ -86,16 +118,25 @@ impl ScopeInternal {
             }
         }
 
-        self.env.insert(name.to_string(), Type::Function(f));
+        self.env.insert(mstat(name), Type::Function(f));
     }
 
-    pub fn get_inner(&self) -> &HashMap<String, Type> {
+    #[inline]
+    pub fn get_inner(&self) -> &FxHashMap<&'static str, Type> {
         &self.env
     }
 
-    pub fn swap_inner(&mut self, mut h: HashMap<String, Type>) -> HashMap<String, Type> {
+    #[inline]
+    pub fn swap_inner(
+        &mut self, mut h: FxHashMap<&'static str, Type>,
+    ) -> FxHashMap<&'static str, Type> {
         std::mem::swap(&mut self.env, &mut h);
         h
+    }
+
+    #[inline]
+    pub fn clear_inner(&mut self) {
+        self.env.clear();
     }
 
     #[inline]
@@ -124,37 +165,37 @@ impl Debug for ScopeInternal {
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Internals {
-    map: HashMap<String, Type>,
-    uniq: HashSet<String>,
+    map: FxHashMap<&'static str, Type>,
+    uniq: FxHashSet<&'static str>,
 }
 
 #[allow(dead_code)]
 impl Internals {
     #[inline]
     pub(crate) fn new() -> Self {
-        let mut uniq = HashSet::new();
-        let mut map = HashMap::new();
+        let mut uniq = FxHashSet::default();
+        let mut map = FxHashMap::default();
         // Instants
         #[cfg(not(feature = "wasm"))]
         {
-            map.insert("I".to_string(), List::empty().into()); // TODO: Initialize I
-            uniq.insert("STDOUT".to_string());
+            map.insert("I", List::empty().into()); // TODO: Initialize I
+            uniq.insert("STDOUT");
         }
         let x: String = unsafe { crate::utils::BOXES }.iter().collect();
         let boxes = List::string(&x);
-        map.insert("BOXC".to_string(), boxes.into());
-        map.insert("RANGEI".to_string(), true.into());
-        map.insert("IO".to_string(), 0i64.into());
+        map.insert("BOXC", boxes.into());
+        map.insert("RANGEI", true.into());
+        map.insert("IO", 0i64.into());
 
         // Functions
         #[cfg(feature = "ffi")]
         {
-            uniq.insert("extern".to_string());
-            uniq.insert("link".to_string());
-            uniq.insert("foreign".to_string());
+            uniq.insert("extern");
+            uniq.insert("link");
+            uniq.insert("foreign");
         }
-        uniq.insert("time".to_string());
-        uniq.insert("import".to_string());
+        uniq.insert("time");
+        uniq.insert("import");
         Self { map, uniq }
     }
 
@@ -379,7 +420,7 @@ impl Internals {
                     BOXES[7], BOXES[7], BOXES[7], BOXES[7], BOXES[4], BOXES[4], BOXES[4], BOXES[4],
                 ];
             }
-            self.map.insert("BOXC".to_string(), v.into());
+            self.map.insert("BOXC", v.into());
 
             return Ok(());
         } else if name.as_bytes() == b"STDOUT" {
@@ -389,7 +430,7 @@ impl Internals {
             return Ok(());
         } else if name.as_bytes() == b"RANGEI" {
             let v = v.as_list()?.is_truthy();
-            self.map.insert("RANGEI".to_string(), v.into());
+            self.map.insert("RANGEI", v.into());
             return Ok(());
         } else if name.as_bytes() == b"IO" {
             if !v.is_scalar() {
@@ -399,7 +440,7 @@ impl Internals {
             if unsafe { v.listi_unchecked()[0] } < 0 {
                 return err!(NaN);
             }
-            self.map.insert("IO".to_string(), v.into());
+            self.map.insert("IO", v.into());
             return Ok(());
         }
 
@@ -407,7 +448,7 @@ impl Internals {
             return err!(Scope);
         }
 
-        self.map.insert(name.to_string(), v);
+        self.map.insert(mstat(name), v);
         Ok(())
     }
 }
