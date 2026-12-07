@@ -92,7 +92,6 @@ pub static mut BOXES_BL: [char; 16] =
 pub(crate) fn display_boxed_lines(
     lines: Vec<&str>, mx: Option<usize>, my: Option<usize>, mask: u8,
 ) -> Result<Vec<String>, std::fmt::Error> {
-    println!("Display: {lines:?}, {mx:?}, {my:?}");
     //     ╓─╖╙─╜║┌┬┐├┼┤└┴┘│─
     let y = lines.len();
     let x = if y == 0 { 0 } else { lines.iter().map(|l| l.chars().count()).max().unwrap() };
