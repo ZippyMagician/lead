@@ -1,6 +1,6 @@
 pub mod error;
-pub mod heap;
 pub mod function;
+pub mod heap;
 pub mod list;
 pub mod number;
 pub mod symbols;
@@ -72,12 +72,7 @@ pub fn generate_block(nodes: Vec<Node<'_>>, scope: Scope) -> Function {
     // SAFETY: All inputs are leaked by the Lexer, and all Nodes take slices from that input.
     let n: Vec<Node<'static>> = unsafe { std::mem::transmute(nodes) };
 
-    Function::Callable(Rc::new(Callable {
-        f: Rc::new(n),
-        rm: 99,
-        rd: [99, 99],
-        s: scope,
-    }))
+    Function::Callable(Rc::new(Callable { f: Rc::new(n), rm: 99, rd: [99, 99], s: scope }))
 }
 
 // BOXES_TL = 0, 3, 0, 3, 0, 3, 0, 3, 1, 4, 1, 4, 1, 4, 1, 4
@@ -97,9 +92,10 @@ pub static mut BOXES_BL: [char; 16] =
 pub(crate) fn display_boxed_lines(
     lines: Vec<&str>, mx: Option<usize>, my: Option<usize>, mask: u8,
 ) -> Result<Vec<String>, std::fmt::Error> {
+    println!("Display: {lines:?}, {mx:?}, {my:?}");
     //     ╓─╖╙─╜║┌┬┐├┼┤└┴┘│─
     let y = lines.len();
-    let x = if y == 0 { 0 } else { lines[0].chars().count() };
+    let x = if y == 0 { 0 } else { lines.iter().map(|l| l.chars().count()).max().unwrap() };
 
     let my = my.unwrap_or(y);
     let mx = mx.unwrap_or(x);

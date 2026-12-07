@@ -18,6 +18,7 @@ smallvec = { version = "1.16.2", features = ["union"] }
 typed-arena = "2.0.2"
 
 [features]
-default = []
+default = ["fmt-functions"]
+fmt-functions = []
 wasm = []
 ffi = ["dep:libloading", "dep:libffi"]

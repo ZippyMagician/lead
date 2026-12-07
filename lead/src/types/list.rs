@@ -794,12 +794,9 @@ impl Display for Array<Boxed> {
                 // Oh rust strs, how you fuck with me
                 xs[i % cols] = usize::max(
                     xs[i % cols],
-                    fm.chars()
-                        .zip(0..)
-                        .find(|(c, _)| *c == '\n')
-                        .map_or_else(|| fm.chars().count(), |(_, i)| i),
+                    fm.lines().map(|l| l.chars().count()).max().unwrap_or(0),
                 );
-                strings.push(fm.trim_end_matches('\n').split('\n').collect());
+                strings.push(fm.trim_end_matches('\n').lines().collect());
             }
             let mut ys = Vec::with_capacity(rows);
             for line in strings.chunks_exact(cols) {
@@ -824,7 +821,10 @@ impl Display for Array<Boxed> {
                         v = vmask(i / cols, rows);
                     }
                     m = v | hmask(i % cols, cols);
-                    Ok((m, display_boxed_lines(elements, Some(xs[i % cols]), Some(ys[i / cols]), m)?))
+                    Ok((
+                        m,
+                        display_boxed_lines(elements, Some(xs[i % cols]), Some(ys[i / cols]), m)?,
+                    ))
                 })
                 .collect::<Result<Vec<(u8, Vec<String>)>, fmt::Error>>()?;
             let x_sum: usize = xs.iter().sum();

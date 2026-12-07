@@ -11,10 +11,13 @@ path = "src/main.rs"
 mimalloc = "0.1.52"
 ordered-float = "5.5.0"
 typed-arena = "2.0.2"
-lead = { path = "../lead" }
+lead = { path = "../lead", default-features = false }
 rustyline = { version = "19.0.0", features = ["default", "derive"], optional = true }
 
 [features]
-default = ["readline"]
+default = ["readline", "fmt-functions"]
 readline = ["dep:rustyline"]
-ffi = []
+
+# Forwarded features
+fmt-functions = ["lead/fmt-functions"]
+ffi = ["lead/ffi"]

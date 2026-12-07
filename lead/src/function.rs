@@ -1,5 +1,5 @@
 use std::borrow::Borrow;
-use std::fmt::{self, Debug};
+use std::fmt::{self, Debug, Display};
 use std::rc::Rc;
 
 use crate::builtins::symbols::Symbol;
@@ -339,6 +339,30 @@ impl Function {
 impl Debug for Function {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "Function")
+    }
+}
+
+impl Display for Function {
+    #[cfg(feature = "fmt-functions")]
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Builtin(b) => {
+                write!(f, "{}", unsafe { str::from_utf8_unchecked(b.s.get_name()) })
+            }
+            Self::Derived(_) | Self::Generic(_) => write!(f, "{{{{ ... }}}}"),
+            Self::Callable(c) => {
+                write!(f, "{{{{ ")?;
+                for n in c.f.iter() {
+                    write!(f, "{n}")?;
+                }
+                write!(f, " }}}}")
+            }
+        }
+    }
+
+    #[cfg(not(feature = "fmt-functions"))]
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{{{{ ... }}}}")
     }
 }
 

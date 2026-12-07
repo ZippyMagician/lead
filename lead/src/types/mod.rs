@@ -233,12 +233,9 @@ impl Display for Type {
     #[inline]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &self {
-            Self::Function(fnc) if let Some(s) = fnc.symbol() => {
-                write!(f, "{}", str::from_utf8(s.get_name()).unwrap())
-            }
-            Self::Function(_) => write!(f, "{{{{ .. }}}}"),
-            Self::List(v) => write!(f, "{v}"),
-            Self::Map(m) => write!(f, "{m}"),
+            Self::Function(fc) => fc.fmt(f),
+            Self::List(v) => v.fmt(f),
+            Self::Map(m) => m.fmt(f),
         }
     }
 }

@@ -1,4 +1,4 @@
-use std::fmt::{self, Debug};
+use std::fmt::{self, Debug, Display};
 use std::iter::Peekable;
 use std::slice::Iter;
 
@@ -8,7 +8,7 @@ use crate::function::Function;
 use crate::lex::{Token, TokenTag};
 use crate::scope::{Scope, ScopeInternal};
 use crate::types::list::{Array, List};
-use crate::types::scalar::{self, Boxed};
+use crate::types::scalar::{self, Boxed, Scalar};
 use crate::utils::error::{Status, err};
 use crate::utils::number::*;
 use crate::utils::{Arena, generate_block};
@@ -687,6 +687,87 @@ impl<'a> Debug for Node<'a> {
             Node::Colon => write!(f, "Colon"),
             Node::Lazy(n) => write!(f, "Lazy({n:?})"),
             Node::Two(a, b) => write!(f, "...[{a:?}, {b:?}]"),
+        }
+    }
+}
+
+#[cfg(feature = "fmt-functions")]
+impl<'a> Display for Node<'a> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Node::Primitive(l) => write!(f, "{l} "),
+            Node::PrimitiveString(l) => write!(f, "'{l}'"),
+            Node::PrimitiveBoxes(b) => unsafe {
+                for (i, l) in b.listx_unchecked().iter().enumerate() {
+                    write!(f, "'{}'", l.unbox())?;
+                    if i != b.len() {
+                        write!(f, " ")?;
+                    }
+                }
+                Ok(())
+            },
+            Node::Literal(s) => write!(f, "{s} "),
+            Node::LiteralInternal(s) => write!(f, "[]{s} "),
+            Node::Function(fc) => write!(f, "{fc}"),
+            Node::MonadicOp(o) => {
+                write!(f, "{}", unsafe { str::from_utf8_unchecked(o.get_name()) })
+            }
+            Node::DyadicOp(o) => write!(f, "{}", unsafe { str::from_utf8_unchecked(o.get_name()) }),
+            Node::Op(o, l, r) => unsafe {
+                write!(f, "{l}")?;
+                write!(f, "{}", str::from_utf8_unchecked(o.get_name()))?;
+                if let Some(r) = &**r {
+                    write!(f, "{r}")?;
+                }
+                Ok(())
+            },
+            Node::Line => write!(f, "\n"),
+            Node::Tag(t) => write!(f, "[{}]", t.1),
+            Node::Group(g) => {
+                write!(f, "(")?;
+                for n in g {
+                    write!(f, "{n}")?;
+                }
+                write!(f, ")")
+            }
+            Node::If { cond, body, otherwise } => {
+                write!(f, "{cond} : ")?;
+                for n in body {
+                    write!(f, "{n}")?;
+                }
+                write!(f, "\n")?;
+                for o in otherwise {
+                    write!(f, "{o}")?;
+                }
+                Ok(())
+            }
+            Node::Assign { head, body } => {
+                write!(f, "{head} : ")?;
+                for n in body {
+                    write!(f, "{n}")?;
+                }
+                Ok(())
+            }
+            Node::Map(keys) => {
+                write!(f, "[:] {{ ")?;
+                for (key, value) in keys {
+                    write!(f, "{key} : ")?;
+                    for n in value {
+                        write!(f, "{n}")?;
+                    }
+                    write!(f, " ; ")?;
+                }
+                write!(f, "}} ")
+            }
+            Node::Accessor(head, body) => {
+                write!(f, "{head}")?;
+                for item in body {
+                    write!(f, ".{item}")?;
+                }
+                Ok(())
+            }
+            Node::Colon => write!(f, " : "),
+            _ => unreachable!(),
         }
     }
 }
