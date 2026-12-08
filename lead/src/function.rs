@@ -83,14 +83,83 @@ impl Builtin {
 
     #[inline(always)]
     pub fn monadic_call(&self, ar: &Arena, s: &Scope, a: Type) -> Status<Type> {
-        let (v, _) = &self.s.def().m;
-        apply_m(v, Function::build_opts(self.r.m, self.r.d, ar, s), a)
+        let (v, r) = &self.s.def().m;
+        let o = Function::build_opts(self.r.m, self.r.d, ar, s);
+        match v {
+            MonadImpl::Applied(f) => f(a.to_list()?, &o).map(Type::List),
+            MonadImpl::AppliedGeneral(f) => f(a, &o),
+            MonadImpl::General(f) if *r == self.r.m || !a.is_list() => f(a, &o),
+            v @ MonadImpl::General(_) => unsafe { Self::apply_m(v, o, a) },
+            MonadImpl::Nil(f) if *r == self.r.m => f(a.to_list()?, &o).map(Type::List),
+            v @ MonadImpl::Nil(_) => unsafe { Self::apply_m(v, o, a) },
+        }
     }
 
     #[inline(always)]
     pub fn dyadic_call(&self, ar: &Arena, s: &Scope, a: Type, b: Type) -> Status<Type> {
-        let (v, _) = &self.s.def().d;
-        apply_d(v, Function::build_opts(self.r.m, self.r.d, ar, s), a, b)
+        let (v, r) = &self.s.def().d;
+        let o = Function::build_opts(self.r.m, self.r.d, ar, s);
+        match v {
+            DyadImpl::Applied(f) => f(a.to_list()?, b.to_list()?, &o).map(Type::List),
+            DyadImpl::AppliedGeneral(f) => f(a, b, &o),
+            DyadImpl::General(f) if *r == self.r.d || !a.is_list() || !b.is_list() => f(a, b, &o),
+            v @ DyadImpl::General(_) => unsafe { Self::apply_d(v, o, a, b) },
+            DyadImpl::Nil(f) if *r == self.r.d => f(a.to_list()?, b.to_list()?, &o).map(Type::List),
+            v @ DyadImpl::Nil(_) => unsafe { Self::apply_d(v, o, a, b) },
+        }
+    }
+
+    // SAFETY: Can only be called from `Self::monadic_call` when required pre-conditions are met.
+    #[inline(never)]
+    unsafe fn apply_m(f: &MonadImpl, o: Opts, a: Type) -> Status<Type> {
+        match f {
+            MonadImpl::General(f) => unsafe {
+                let a = a.to_list_unchecked();
+                if a.dims() > o.rm as usize {
+                    apply_loosem(o.a, a, o.rm, |x| f(Type::List(x), &o)?.to_list()).map(Type::List)
+                } else {
+                    f(Type::List(a), &o)
+                }
+            },
+            MonadImpl::Nil(f) => unsafe {
+                let a = a.to_list_unchecked();
+                if a.dims() > o.rm as usize {
+                    apply_loosem(o.a, a, o.rm, |x| f(x, &o)).map(Type::List)
+                } else {
+                    f(a, &o).map(Type::List)
+                }
+            },
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+
+    // SAFETY: Can only be called from `Self::dyadic_call` when required pre-conditions are met.
+    #[inline(always)]
+    unsafe fn apply_d(flag: &DyadImpl, o: Opts, a: Type, b: Type) -> Status<Type> {
+        match flag {
+            DyadImpl::General(f) => unsafe {
+                let a = a.to_list_unchecked();
+                let b = b.to_list_unchecked();
+                if a.dims() > o.rd[0] as usize || b.dims() > o.rd[1] as usize {
+                    apply_loosed(o.a, a, b, o.rd, |x, y| {
+                        f(Type::from(x), Type::from(y), &o)?.to_list()
+                    })
+                    .map(Type::from)
+                } else {
+                    f(Type::List(a), Type::List(b), &o)
+                }
+            },
+            DyadImpl::Nil(f) => unsafe {
+                let a = a.to_list_unchecked();
+                let b = b.to_list_unchecked();
+                if a.dims() > o.rd[0] as usize || b.dims() > o.rd[1] as usize {
+                    apply_loosed(o.a, a, b, o.rd, |x, y| f(x, y, &o)).map(Type::from)
+                } else {
+                    f(a, b, &o).map(Type::List)
+                }
+            },
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
     }
 }
 
@@ -260,46 +329,6 @@ pub enum Function {
     Builtin(Builtin),
     Derived(Rc<Derived>, Rank),
     Callable(Rc<Callable>, Rank),
-}
-
-#[inline(always)]
-fn apply_m(f: &MonadImpl, o: Opts, a: Type) -> Status<Type> {
-    match f {
-        MonadImpl::Applied(f) => f(a.to_list()?, &o).map(Type::from),
-        MonadImpl::AppliedGeneral(f) => f(a, &o),
-        MonadImpl::General(f) if !a.is_list() => f(a, &o),
-        MonadImpl::General(f) => unsafe {
-            let a = a.to_list_unchecked();
-            if a.dims() > o.rm as usize {
-                apply_loosem(o.a, a, o.rm, |x| f(Type::from(x), &o)?.to_list()).map(Type::from)
-            } else {
-                f(Type::List(a), &o)
-            }
-        },
-        MonadImpl::Nil(f) => apply_loosem(o.a, a.to_list()?, o.rm, |x| f(x, &o)).map(Type::from),
-    }
-}
-
-#[inline(always)]
-fn apply_d(flag: &DyadImpl, o: Opts, a: Type, b: Type) -> Status<Type> {
-    match flag {
-        DyadImpl::Applied(f) => f(a.to_list()?, b.to_list()?, &o).map(Type::from),
-        DyadImpl::AppliedGeneral(f) => f(a, b, &o),
-        DyadImpl::General(f) if !a.is_list() || !b.is_list() => f(a, b, &o),
-        DyadImpl::General(f) => unsafe {
-            let a = a.to_list_unchecked();
-            let b = b.to_list_unchecked();
-            if a.dims() > o.rd[0] as usize || b.dims() > o.rd[1] as usize {
-                apply_loosed(o.a, a, b, o.rd, |x, y| f(Type::from(x), Type::from(y), &o)?.to_list())
-                    .map(Type::from)
-            } else {
-                f(Type::List(a), Type::List(b), &o)
-            }
-        },
-        DyadImpl::Nil(f) => {
-            apply_loosed(o.a, a.to_list()?, b.to_list()?, o.rd, |x, y| f(x, y, &o)).map(Type::from)
-        }
-    }
 }
 
 impl Function {
