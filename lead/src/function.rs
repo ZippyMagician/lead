@@ -185,10 +185,7 @@ impl Callable {
             let Type::List(a) = a else { unreachable!() };
             let res = apply_loosem(ar, a, r.m, |y| {
                 guard.reset();
-                let mut s = self.s.borrow_mut();
-                s.clear_inner();
-                s.set_instant_static("y", y);
-                drop(s);
+                self.s.borrow_mut().set_instant_static("y", y);
 
                 let mut buf = BUFFER.with(|p| p.borrow_mut().pop()).unwrap_or_default();
                 let res = e.exec_block(&self.f, &mut buf);
