@@ -69,19 +69,28 @@ where
 
 // Applies function generally over dyadic input. Does not make assumptions
 #[inline]
-pub fn apply_loosed<T>(arena: &Arena, a: List, b: List, r: [u8; 2], mut f: T) -> Status<List>
+pub fn apply_loosed<T>(arena: &Arena, a: List, b: List, r: [u8; 2], f: T) -> Status<List>
 where
     T: FnMut(List, List) -> Status<List>,
 {
     // NOTE: Some symbols may not be applied, and want specific args returned.
     if a.is_empty() {
         std::hint::cold_path();
-        return Ok(a);
+        Ok(b)
     } else if b.is_empty() {
         std::hint::cold_path();
-        return Ok(b);
+        Ok(a)
+    } else {
+        apply_loosed_body(arena, a, b, r, f)
     }
+}
 
+// NOTE: This is a bit faster for large inputs from my testing
+#[inline(never)]
+fn apply_loosed_body<T>(arena: &Arena, a: List, b: List, r: [u8; 2], mut f: T) -> Status<List>
+where
+    T: FnMut(List, List) -> Status<List>,
+{
     let r = [usize::min(r[0] as usize, a.dims()), usize::min(r[1] as usize, b.dims())];
     let left = a.ranked(r[0])?;
     let right = b.ranked(r[1])?;

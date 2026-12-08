@@ -10,12 +10,15 @@ use ordered_float::{Float, OrderedFloat};
 
 macro_rules! create_op_typed {
     ($orig:ident, $t1:ty, $t2:ty, $t3:ty, $name:ident, $name2:ident, $mac:ident, |$a:ident, $b:ident| $body:block) => {
-        #[inline(always)]
+        #[inline(never)]
         pub fn $name($a: $t1, $b: $t2) -> $t3 {
             if $a.len() >= $b.len() {
                 if $a.len() % $b.len() != 0 {
                     std::hint::cold_path();
-                    return err!(Rank, concat!("for arithmetic operation: '", stringify!($orig), "'"));
+                    return err!(
+                        Rank,
+                        concat!("for arithmetic operation: '", stringify!($orig), "'")
+                    );
                 }
                 let rank = $a.rank();
                 $mac!($b, |it| unsafe {
@@ -28,7 +31,10 @@ macro_rules! create_op_typed {
             } else {
                 if $b.len() % $a.len() != 0 {
                     std::hint::cold_path();
-                    return err!(Rank, concat!("for arithmetic operation: '", stringify!($orig), "'"));
+                    return err!(
+                        Rank,
+                        concat!("for arithmetic operation: '", stringify!($orig), "'")
+                    );
                 }
                 let rank = $b.rank();
                 $mac!($b, |it| unsafe {
@@ -42,12 +48,15 @@ macro_rules! create_op_typed {
         }
 
         // swapped
-        #[inline(always)]
+        #[inline(never)]
         pub fn $name2($b: $t1, $a: $t2) -> $t3 {
             if $a.len() >= $b.len() {
                 if $a.len() % $b.len() != 0 {
                     std::hint::cold_path();
-                    return err!(Rank, concat!("for arithmetic operation: '", stringify!($orig), "'"));
+                    return err!(
+                        Rank,
+                        concat!("for arithmetic operation: '", stringify!($orig), "'")
+                    );
                 }
                 let rank = $a.rank();
                 $mac!($a, |it| unsafe {
@@ -60,7 +69,10 @@ macro_rules! create_op_typed {
             } else {
                 if $b.len() % $a.len() != 0 {
                     std::hint::cold_path();
-                    return err!(Rank, concat!("for arithmetic operation: '", stringify!($orig), "'"));
+                    return err!(
+                        Rank,
+                        concat!("for arithmetic operation: '", stringify!($orig), "'")
+                    );
                 }
                 let rank = $b.rank();
                 $mac!($a, |it| unsafe {
@@ -77,18 +89,65 @@ macro_rules! create_op_typed {
 
 macro_rules! maybe_expand {
     ($orig:ident, true, |$a:ident, $b:ident| $alli:expr, $allf:expr, $opi:expr, $opf:expr, $opc:expr) => {
+        #[inline]
         pub fn int_op($a: i64, $b: i64) -> Status<i64> {
             $opi
         }
 
+        #[inline]
         pub fn float_op($a: OrderedFloat<f64>, $b: OrderedFloat<f64>) -> Status<OrderedFloat<f64>> {
             $opf
         }
 
+        #[inline]
         pub fn char_op($a: u8, $b: u8) -> Status<u8> {
             $opc
         }
 
+        #[inline(never)]
+        fn typed_op_char($a: Array<u8>, $b: Array<u8>) -> Status<Array<u8>> {
+            if $a.len() > $b.len() {
+                if $a.len() % $b.len() != 0 {
+                    std::hint::cold_path();
+                    return err!(
+                        Rank,
+                        concat!("for arithmetic operation: '", stringify!($orig), "'")
+                    );
+                }
+
+                unsafe {
+                    Array::try_alloc_iter(
+                        $a.rank(),
+                        $a.list().iter().zip($b.list().iter().cycle()).map(|(&$a, &$b)| $opc),
+                    )
+                }
+            } else if $a.len() == $b.len() {
+                let rank = if $a.dims() >= $b.dims() { $a.rank() } else { $b.rank() };
+                unsafe {
+                    Array::try_alloc_iter(
+                        rank,
+                        $a.list().iter().zip($b.list().iter().cycle()).map(|(&$a, &$b)| $opc),
+                    )
+                }
+            } else {
+                if $b.len() % $a.len() != 0 {
+                    std::hint::cold_path();
+                    return err!(
+                        Rank,
+                        concat!("for arithmetic operation: '", stringify!($orig), "'")
+                    );
+                }
+
+                unsafe {
+                    Array::try_alloc_iter(
+                        $b.rank(),
+                        $b.list().iter().zip($a.list().iter().cycle()).map(|(&$b, &$a)| $opc),
+                    )
+                }
+            }
+        }
+
+        #[inline]
         pub fn typed_op<const A: u8, const B: u8>($a: List, $b: List) -> Status<List> {
             match (A, B) {
                 (b'I', b'I') => {
@@ -101,40 +160,10 @@ macro_rules! maybe_expand {
                     let mut $b = unsafe { $b.arrayf_unchecked() };
                     $allf
                 }
-                (b'C', b'C') => unsafe {
-                    let $a = $a.arrayc_unchecked();
-                    let $b = $b.arrayc_unchecked();
-
-                    if $a.len() > $b.len() {
-                        if $a.len() % $b.len() != 0 {
-                            std::hint::cold_path();
-                            return err!(Rank, concat!("for arithmetic operation: '", stringify!($orig), "'"));
-                        }
-
-                        Array::try_alloc_iter(
-                            $a.rank(),
-                            $a.list().iter().zip($b.list().iter().cycle()).map(|(&$a, &$b)| $opc),
-                        )
-                        .map(List::from)
-                    } else if $a.len() == $b.len() {
-                        let rank = if $a.dims() >= $b.dims() { $a.rank() } else { $b.rank() };
-                        Array::try_alloc_iter(
-                            rank,
-                            $a.list().iter().zip($b.list().iter().cycle()).map(|(&$a, &$b)| $opc),
-                        )
-                        .map(List::from)
-                    } else {
-                        if $b.len() % $a.len() != 0 {
-                            std::hint::cold_path();
-                            return err!(Rank, concat!("for arithmetic operation: '", stringify!($orig), "'"));
-                        }
-
-                        Array::try_alloc_iter(
-                            $b.rank(),
-                            $b.list().iter().zip($a.list().iter().cycle()).map(|(&$b, &$a)| $opc),
-                        )
-                        .map(List::from)
-                    }
+                (b'C', b'C') => {
+                    let $a = unsafe { $a.arrayc_unchecked() };
+                    let $b = unsafe { $b.arrayc_unchecked() };
+                    typed_op_char($a, $b).map(List::String)
                 },
                 _ => unreachable!(),
             }
