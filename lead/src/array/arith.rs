@@ -209,7 +209,7 @@ macro_rules! create_op_generic {
                         let count = usize::max($a.len(), $b.len());
                         let rank = if $a.len() > $b.len() { $a.rank() } else { $b.rank() };
                         iter_ints!($a, |$a| iter_ints!($b, |$b| unsafe {
-                            Array::try_alloc_iter(
+                            Array::try_alloc_iter_untrusted(
                                 rank,
                                 $a.cycle().zip($b.cycle()).map(|($a, $b)| $opi).take(count),
                             )

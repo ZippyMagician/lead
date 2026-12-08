@@ -334,7 +334,7 @@ impl List {
         } else {
             with_list!(self, |s| {
                 let bucket = s.list().into_iter().copied().cycle();
-                unsafe { Array::alloc_iter(r, bucket) }
+                unsafe { Array::alloc_iter_untrusted(r, bucket) }
             })
         }
     }
@@ -644,7 +644,7 @@ impl<T: Scalar> Array<T> {
             Ok(T::wrap(self))
         } else {
             let bucket = self.list().into_iter().copied().cycle();
-            unsafe { Self::alloc_iter(r, bucket) }
+            unsafe { Self::alloc_iter_untrusted(r, bucket) }
         }
     }
 
@@ -667,6 +667,40 @@ impl<T: Scalar> Array<T> {
         }
         let rank = SmallVec::from_slice(r);
         Ok(unsafe { Self::new(Scalars::try_from_iter(bucket, count)?, dims, rank) })
+    }
+
+    // SAFETY: Assumes called has provided valid sizes. Assumes `Iterator` does NOT implement
+    // `TrustedLen`
+    #[inline(always)]
+    pub(crate) unsafe fn alloc_iter_untrusted<U>(r: &[usize], bucket: U) -> Status<List>
+    where
+        U: Iterator<Item = T>,
+    {
+        let count: usize = r.iter().product();
+        let dims = r.len();
+        if dims == 0 {
+            return Ok(T::wrap(Self::empty()));
+        }
+        let rank = SmallVec::from_slice(r);
+        Ok(T::wrap(unsafe { Self::new(Scalars::from_iter_untrusted(bucket, count), dims, rank) }))
+    }
+
+    // SAFETY: Assumes called has provided valid sizes. Assumes `Iterator` does NOT implement
+    // `TrustedLen`
+    #[inline(always)]
+    pub(crate) unsafe fn try_alloc_iter_untrusted<U>(r: &[usize], bucket: U) -> Status<List>
+    where
+        U: Iterator<Item = Status<T>>,
+    {
+        let count: usize = r.iter().product();
+        let dims = r.len();
+        if dims == 0 {
+            return Ok(T::wrap(Self::empty()));
+        }
+        let rank = SmallVec::from_slice(r);
+        Ok(T::wrap(unsafe {
+            Self::new(Scalars::try_from_iter_untrusted(bucket, count)?, dims, rank)
+        }))
     }
 
     // SAFETY: Assumes called has provided valid sizes
@@ -1004,6 +1038,34 @@ impl<T: Scalar> Scalars<T> {
     }
 
     #[inline(always)]
+    pub(crate) unsafe fn from_iter_untrusted<U>(it: U, end: usize) -> Scalars<T>
+    where
+        U: Iterator<Item = T>,
+    {
+        let mut rc = Rc::new_uninit_slice(end);
+
+        let slots = Rc::get_mut(&mut rc).unwrap();
+        for (slot, v) in slots.iter_mut().zip(it.take(end)) {
+            slot.write(v);
+        }
+        Self { v: unsafe { rc.assume_init() }, s: 0, e: end }
+    }
+
+    #[inline(always)]
+    pub(crate) unsafe fn try_from_iter_untrusted<U>(it: U, end: usize) -> Status<Scalars<T>>
+    where
+        U: Iterator<Item = Status<T>>,
+    {
+        let mut rc = Rc::new_uninit_slice(end);
+
+        let slots = Rc::get_mut(&mut rc).unwrap();
+        for (slot, v) in slots.iter_mut().zip(it.take(end)) {
+            slot.write(v?);
+        }
+        Ok(Self { v: unsafe { rc.assume_init() }, s: 0, e: end })
+    }
+
+    #[inline(always)]
     pub(crate) unsafe fn from_iter<U>(it: U, end: usize) -> Scalars<T>
     where
         U: Iterator<Item = T>,
@@ -1016,7 +1078,7 @@ impl<T: Scalar> Scalars<T> {
     where
         U: Iterator<Item = Status<T>>,
     {
-        Ok(Self { v: it.take(end).collect::<Status<Rc<[T]>>>()?, s: 0, e: end })
+        Ok(Self { v: it.take(end).collect::<Status<_>>()?, s: 0, e: end })
     }
 }
 
