@@ -490,32 +490,16 @@ pub fn each_atom_monad(f: &Function, a: Type, o: &Opts) -> Status<Type> {
         maybe_apply!([scalar] o, a, {
             let a = unsafe { a.treat_as::<Boxed>() };
             let trailing = a.rank();
-            if matches!(f, Function::Builtin(_)) {
-                let mut v = Vec::with_capacity(a.len());
-                for_0!(a; [a] {
-                    v.push(f.monadic_call(o.a, o.s, unsafe { a.get() })?.to_list().unwrap());
+            let mut v = Vec::with_capacity(a.len());
+            for_0!(a; [a] {
+                let res = f.monadic_call(o.a, o.s, unsafe { a.get() })?;
+                v.push(match res {
+                    Type::List(l) => l,
+                    other => Array::scalar(scalar::boxed_t(o.a, other)?),
                 });
+            });
 
-                // all primitive symbols will yield the same type across a list
-                unsafe { List::unranked_unchecked(trailing, v) }
-            } else {
-                let mut v = Vec::with_capacity(a.len());
-                for_0!(a; [a] {
-                    v.push(f.monadic_call(o.a, o.s, unsafe { a.get() })?);
-                });
-
-                if v.iter().any(|n| !n.is_list()) {
-                    unsafe {
-                        Array::try_alloc_iter(
-                            trailing,
-                            v.into_iter().map(|t| scalar::boxed_t(&o.a, t)),
-                        ).map(List::Boxes)
-                    }
-                } else {
-                    let v = v.into_iter().map(|n| unsafe { n.to_list_unchecked() }).collect();
-                    List::unranked(&o.a, a.dims(), trailing, v)
-                }
-            }
+            List::unranked(&o.a, a.dims(), trailing, v)
         })
         .map(Type::List)
     } else {
