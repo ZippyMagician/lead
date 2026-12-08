@@ -9,10 +9,8 @@ path = "src/main.rs"
 
 [dependencies]
 mimalloc = "0.1.52"
-ordered-float = "5.5.0"
-typed-arena = "2.0.2"
 lead = { path = "../lead", default-features = false }
-rustyline = { version = "19.0.0", features = ["default", "derive"], optional = true }
+rustyline = { version = "19.0.0", optional = true }
 
 [features]
 default = ["readline", "fmt-functions"]

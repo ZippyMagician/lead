@@ -44,7 +44,6 @@ struct Args {
 
 #[cfg(unix)]
 fn os_str_to_bytes(s: &OsStr) -> Cow<'_, [u8]> {
-    #[cfg(unix)]
     use std::os::unix::ffi::OsStrExt;
     Cow::Borrowed(s.as_bytes())
 }

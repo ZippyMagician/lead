@@ -2,10 +2,13 @@ use std::borrow::Cow;
 
 use lead_core::lex::{Lexer, TokenTag};
 
+use rustyline::Helper;
+use rustyline::completion::Completer;
 use rustyline::highlight::{CmdKind, Highlighter};
-use rustyline::{Completer, Helper, Hinter, Validator};
+use rustyline::hint::Hinter;
+use rustyline::validate::Validator;
 
-#[derive(Helper, Completer, Hinter, Validator, Default)]
+#[derive(Default)]
 pub(crate) struct LeadHighlighter;
 
 impl Highlighter for LeadHighlighter {
@@ -19,6 +22,15 @@ impl Highlighter for LeadHighlighter {
         true
     }
 }
+
+impl Completer for LeadHighlighter {
+    type Candidate = String;
+}
+impl Hinter for LeadHighlighter {
+    type Hint = String;
+}
+impl Validator for LeadHighlighter {}
+impl Helper for LeadHighlighter {}
 
 const RESET: &str = "\x1b[0m";
 const COMMENT: &str = "\x1b[90;3m";
