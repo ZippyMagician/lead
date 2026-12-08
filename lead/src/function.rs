@@ -271,10 +271,14 @@ fn apply_m(f: &MonadImpl, o: Opts, a: Type) -> Status<Type> {
         MonadImpl::Applied(f) => f(a.to_list()?, &o).map(Type::from),
         MonadImpl::AppliedGeneral(f) => f(a, &o),
         MonadImpl::General(f) if !a.is_list() => f(a, &o),
-        MonadImpl::General(f) => {
-            apply_loosem(o.a, a.to_list()?, o.rm, |x| f(Type::from(x), &o)?.to_list())
-                .map(Type::from)
-        }
+        MonadImpl::General(f) => unsafe {
+            let a = a.to_list_unchecked();
+            if a.dims() > o.rm as usize {
+                apply_loosem(o.a, a, o.rm, |x| f(Type::from(x), &o)?.to_list()).map(Type::from)
+            } else {
+                f(Type::List(a), &o)
+            }
+        },
         MonadImpl::Nil(f) => apply_loosem(o.a, a.to_list()?, o.rm, |x| f(x, &o)).map(Type::from),
     }
 }
@@ -285,10 +289,16 @@ fn apply_d(flag: &DyadImpl, o: Opts, a: Type, b: Type) -> Status<Type> {
         DyadImpl::Applied(f) => f(a.to_list()?, b.to_list()?, &o).map(Type::from),
         DyadImpl::AppliedGeneral(f) => f(a, b, &o),
         DyadImpl::General(f) if !a.is_list() || !b.is_list() => f(a, b, &o),
-        DyadImpl::General(f) => apply_loosed(o.a, a.to_list()?, b.to_list()?, o.rd, |x, y| {
-            f(Type::from(x), Type::from(y), &o)?.to_list()
-        })
-        .map(Type::from),
+        DyadImpl::General(f) => unsafe {
+            let a = a.to_list_unchecked();
+            let b = b.to_list_unchecked();
+            if a.dims() > o.rd[0] as usize || b.dims() > o.rd[1] as usize {
+                apply_loosed(o.a, a, b, o.rd, |x, y| f(Type::from(x), Type::from(y), &o)?.to_list())
+                    .map(Type::from)
+            } else {
+                f(Type::List(a), Type::List(b), &o)
+            }
+        },
         DyadImpl::Nil(f) => {
             apply_loosed(o.a, a.to_list()?, b.to_list()?, o.rd, |x, y| f(x, y, &o)).map(Type::from)
         }

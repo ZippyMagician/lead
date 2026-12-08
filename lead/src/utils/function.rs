@@ -73,12 +73,13 @@ pub fn apply_loosed<T>(arena: &Arena, a: List, b: List, r: [u8; 2], mut f: T) ->
 where
     T: FnMut(List, List) -> Status<List>,
 {
+    // NOTE: Some symbols may not be applied, and want specific args returned.
     if a.is_empty() {
         std::hint::cold_path();
-        return Ok(b);
+        return Ok(a);
     } else if b.is_empty() {
         std::hint::cold_path();
-        return Ok(a);
+        return Ok(b);
     }
 
     let r = [usize::min(r[0] as usize, a.dims()), usize::min(r[1] as usize, b.dims())];
