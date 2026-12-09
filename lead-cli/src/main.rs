@@ -54,7 +54,7 @@ fn os_str_to_bytes(s: &OsStr) -> Cow<'_, [u8]> {
 }
 
 fn help(msg: &str) -> ! {
-    println!("{msg}{HELP}");
+    println!("{msg}\n{HELP}");
     std::process::exit(1)
 }
 
@@ -70,24 +70,24 @@ fn parse_args() -> Args {
     while let Some(arg) = os_args.next() {
         let bytes = os_str_to_bytes(arg.as_os_str());
         match bytes.as_ref() {
-            b"-h" | b"-help" | b"-?" => help(""),
+            b"-h" | b"-help" | b"-?" => help(HEADER),
             b"-0" => args.zero = true,
             b"-debug" => args.debug = true,
             b"-io" => {
                 let Some(Some(num)) = os_args.next().map(|s| s.to_str()?.parse::<i64>().ok())
                 else {
-                    help("Missing argument.\n")
+                    help("Missing argument / invalid parameter (expected integer).")
                 };
                 args.io = num;
             }
             b"-e" => args.eval = true,
             #[cfg(feature = "readline")]
             b"-H" | b"-history" => {
-                let Some(path) = os_args.next() else { help("Missing argument.\n") };
+                let Some(path) = os_args.next() else { help("Missing argument (expected file).") };
                 args.history = path;
             }
             _ if bytes[0] != b'-' => args.mode = Mode::File(arg),
-            _ => help("Invalid command.\n"),
+            _ => help("Invalid command."),
         }
     }
 
@@ -180,8 +180,7 @@ fn main() -> Res {
 
             std::process::exit(0);
         } else {
-            println!("File {f:?} not found.");
-            help("")
+            help(&format!("File {f:?} not found."));
         }
     }
 
@@ -302,10 +301,7 @@ macro_rules! concat_str {
 }
 
 const HEADER: &str = concat_str!("lead (", lead_core::VERSION, ")");
-const HELP: &str = concat_str!(
-    HEADER,
-    r#"
-Usage:
+const HELP: &str = r#"Usage:
     lead <file> [flags] - Runs file
     lead [flags]        - Runs CLI
 
@@ -315,5 +311,4 @@ Flags:
     -debug              - Debug information
     -0                  - Swaps 0 & 1 range symbols ([]RANGEI:0)
     -e                  - Eval STDIN
-    -io <number>        - Sets []IO"#
-);
+    -io <number>        - Sets []IO"#;
