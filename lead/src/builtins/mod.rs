@@ -137,6 +137,7 @@ define_syms! {
     Question        => (b"?", 99, true, false, symbols::dedup; [99, 1], true, false, symbols::group);
     Equal           => (b"=", 2, true, true, symbols::transpose_keys; [0, 0], true, false, symbols::equal);
     Tilde           => (b"~", 0, true, false, symbols::range; [99, 0], true, false, symbols::index);
+    TildeColon      => (b"~:", 0, true, false, symbols::id; [99, 0], true, false, symbols::find);
     Comma           => (b",", 99, true, true, symbols::ravel; [1, 1], true, false, symbols::concat);
     CommaColon      => (b",:", 99, true, false, symbols::squish; [99, 99], true, false, symbols::membership);
     Semicolon       => (b";", 1, false, false, symbols::mold; [99, 99], false, false, symbols::table);

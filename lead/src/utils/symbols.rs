@@ -453,7 +453,7 @@ where
 
 #[repr(C)]
 pub(crate) struct EcoView<T: Scalar> {
-    ptr: *mut T,
+    pub(crate) ptr: *mut T,
     pub(crate) i: usize,
 }
 

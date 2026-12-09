@@ -79,6 +79,8 @@ pub enum Symbol {
     Equal,
     /// `~`
     Tilde,
+    /// `~:`
+    TildeColon,
     /// `,`
     Comma,
     /// `,:`
@@ -1258,12 +1260,112 @@ pub(super) fn index(a: List, b: List, o: &Opts) -> Status<List> {
     })
 }
 
+// tildecolonm | ~: | 0 | Id
+pub(crate) fn id(a: List, o: &Opts) -> Status<List> {
+    if a.is_empty() {
+        cold_path();
+        return Ok(a);
+    }
+
+    if o.rm == 0 {
+        let v = iter_ints!(a, |it| it
+            .map(|v| match v {
+                i64::MIN..0 => err!(Domain),
+                0 => Ok(Booleans(Array::<bool>::empty())),
+                1 => Ok(Array::scalar(true)),
+                v => {
+                    let v = v as usize;
+                    let mut a = unsafe {
+                        Array::alloc_iter(&[v, v], std::iter::repeat_n(false, v * v))
+                            .unwrap_unchecked()
+                            .arrayb_unchecked()
+                    };
+                    for i in a.list_mut().iter_mut().step_by(v + 1) {
+                        *i = true;
+                    }
+                    Ok(Booleans(a))
+                }
+            })
+            .collect::<Status<_>>())?;
+        List::unranked(o.a, 0, a.rank(), v)
+    } else {
+        let runs = a.ranked(1)?;
+        let mut v = Vec::with_capacity(runs.len());
+        for run in runs {
+            let rank = iter_ints!(run, |it| it
+                .map(|n| {
+                    let n = n.to_num()?;
+                    if n < 0 { err!(Domain) } else { Ok(n as usize) }
+                })
+                .collect::<Status<SmallVec<[usize; 2]>>>())?;
+            let size = rank.iter().product();
+            let mut a = unsafe {
+                Array::alloc_iter(&rank, std::iter::repeat_n(false, size))
+                    .unwrap_unchecked()
+                    .arrayb_unchecked()
+            };
+            for i in a.list_mut().iter_mut().step_by(rank[0] + 1) {
+                *i = true;
+            }
+            v.push(Booleans(a));
+        }
+        List::unranked(o.a, 0, &a.rank()[1..], v)
+    }
+}
+
+// NOTE: Maybe change to not error on index not found?
+// tildecolond | ~: | 99, 0 | Index of
+pub(crate) fn find(a: List, b: List, o: &Opts) -> Status<List> {
+    if b.is_empty() {
+        cold_path();
+        return Ok(b);
+    } else if a.is_empty() {
+        cold_path();
+        return err!(Domain);
+    }
+
+    let s = o.s.borrow();
+    let io = s.internals.borrow().get_internal_io();
+
+    maybe_apply!([within] o, a, b, {
+        let s = if b.is_scalar() { 0 } else { b.dims() };
+        if a.dims() < b.dims() || &a.rank()[..s] != &b.rank()[..s] {
+            cold_path();
+            return err!(Domain);
+        }
+
+        let (inner, outer) = a.rank().split_at(s);
+        let Some(mut c) = a.ranked(s)?.into_iter().position(|c| c == b) else {
+            return err!(Domain);
+        };
+
+        let idx = build_rc(outer.len(), |v: &mut EcoView<i64>| {
+            let mut i = outer.len();
+            for &d in outer {
+                i -= 1;
+                unsafe { v.ptr.add(i).write((c % d) as i64 + io) };
+                c /= d;
+            }
+            v.i = outer.len();
+            Ok(())
+        })?;
+
+        let array = Integers(Array::new(idx, 1, smallvec![outer.len()]));
+        if outer.len() == 1 {
+            return Ok(array)
+        }
+        Ok(Array::scalar(scalar::boxed(o.a, array)?))
+    })
+}
+
 // commam | , | 99 | Ravel / Values
 pub(crate) fn ravel(a: Type, o: &Opts) -> Status<Type> {
     if a.is_empty() {
-        return Ok(List::empty().into());
+        cold_path();
+        return Ok(a);
     }
     if let Ok(m) = a.as_map() {
+        cold_path();
         return m.values().map(Type::from);
     }
 

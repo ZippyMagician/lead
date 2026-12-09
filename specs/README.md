@@ -234,6 +234,7 @@ Partial trains, of course, support constants within them too.
 |  ```?``` | Dedup      |  99  |     Group    | 99 1  |Keys on right repr. indices of corresponding buckets. Leading axis|
 |  ```=``` | Transpose/Keys|2  |   Equality   |  0 0  |Yields list of keys of map|
 |  ```~``` |  One-Range |   0  |     Index    | 99 0  |\`C (monad): alphabet upto arg|
+| ```~:``` | Identity Mat|  0  |  Find Index  | 99 0  |       |
 |  ```,``` |Ravel/Values|  99  |  Concatenate |  1 1  |Yields values of map|
 | ```,:``` |   Squish   |  99  |   Membership | 99 99 |       |
 |  ```;``` |    Mold    |   1  |     Table    | 99 99 |Uses scalar fill char|
