@@ -56,7 +56,7 @@ impl Type {
             }
             _ => {
                 hint::cold_path();
-                err!(ValueS, "Coercing empty list into function")
+                err!(Value, "Coercing empty list into function")
             }
         }
     }
@@ -66,6 +66,14 @@ impl Type {
         match self {
             Self::Function(f) => f,
             _ => unsafe { hint::unreachable_unchecked() },
+        }
+    }
+
+    #[inline]
+    pub fn as_function(&self) -> Status<&Function> {
+        match self {
+            Self::Function(f) => Ok(f),
+            _ => err!(Value, "Not a function."),
         }
     }
 
@@ -81,7 +89,7 @@ impl Type {
     pub fn to_list(self) -> Status<List> {
         match self {
             Self::List(l) => Ok(l),
-            _ => err!(ValueS, "Cannot treat as list"),
+            _ => err!(Value, "Cannot treat as list"),
         }
     }
 
@@ -89,7 +97,7 @@ impl Type {
     pub fn as_list(&self) -> Status<&List> {
         match self {
             Self::List(l) => Ok(l),
-            _ => err!(ValueS, "Cannot treat as list"),
+            _ => err!(Value, "Cannot treat as list"),
         }
     }
 
@@ -97,7 +105,7 @@ impl Type {
     pub fn to_map(self) -> Status<Map> {
         match self {
             Self::Map(m) => Ok(m),
-            _ => err!(ValueS, "Cannot treat as map"),
+            _ => err!(Value, "Cannot treat as map"),
         }
     }
 
@@ -105,7 +113,7 @@ impl Type {
     pub fn as_map(&self) -> Status<&Map> {
         match &self {
             Self::Map(m) => Ok(m),
-            _ => err!(ValueS, "Cannot treat as map"),
+            _ => err!(Value, "Cannot treat as map"),
         }
     }
 
@@ -115,7 +123,7 @@ impl Type {
             Self::Map(m) => Ok(m),
             _ => {
                 hint::cold_path();
-                err!(ValueS, "Cannot treat as map.")
+                err!(Value, "Cannot treat as map.")
             }
         }
     }

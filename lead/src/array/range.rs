@@ -10,7 +10,8 @@ impl Array<i64> {
         }
 
         if end < start || end < 0 || start < 0 {
-            return err!(Domain);
+            std::hint::cold_path();
+            return err!(Domain, "Invalid range.");
         }
         let count: usize = (end - start + 1) as usize;
         unsafe {
@@ -29,7 +30,8 @@ impl Array<u8> {
     #[inline]
     pub fn range(start: u8, end: u8, rev: bool) -> Status<List> {
         if end < start {
-            return err!(Domain);
+            std::hint::cold_path();
+            return err!(Domain, "Invalid range.");
         }
         let count: usize = (end - start + 1) as usize;
         unsafe {

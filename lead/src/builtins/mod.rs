@@ -11,10 +11,18 @@ macro_rules! _len {
 }
 
 macro_rules! _if {
-    (true, true, $name:ident, $n:expr) => { $name::AppliedGeneral($n) };
-    (true, false, $name:ident, $n:expr) => { $name::Applied($n) };
-    (false, true, $name:ident, $n:expr) => { $name::General($n) };
-    (false, false, $name:ident, $n:expr) => { $name::Nil($n) };
+    (true, true, $name:ident, $n:expr) => {
+        $name::AppliedGeneral($n)
+    };
+    (true, false, $name:ident, $n:expr) => {
+        $name::Applied($n)
+    };
+    (false, true, $name:ident, $n:expr) => {
+        $name::General($n)
+    };
+    (false, false, $name:ident, $n:expr) => {
+        $name::Nil($n)
+    };
 }
 
 macro_rules! define_syms {

@@ -164,7 +164,7 @@ macro_rules! maybe_expand {
                     let $a = unsafe { $a.arrayc_unchecked() };
                     let $b = unsafe { $b.arrayc_unchecked() };
                     typed_op_char($a, $b).map(List::String)
-                },
+                }
                 _ => unreachable!(),
             }
         }
@@ -261,7 +261,7 @@ create_op_generic!(
         let hi = a as i64 + b as i64;
         if hi < 0 || hi > 255 {
             std::hint::cold_path();
-            return err!(Value);
+            return err!(NaN, "[`C] '+' overflow.");
         }
         Ok(hi as u8)
     },
@@ -292,7 +292,7 @@ create_op_generic!(
         let hi = a as i64 - b as i64;
         if hi < 0 || hi > 255 {
             std::hint::cold_path();
-            return err!(Value);
+            return err!(NaN, "[`C] '-' overflow.");
         }
         Ok(hi as u8)
     },
@@ -309,7 +309,7 @@ create_op_generic!(
         let hi = a as i64 * b as i64;
         if hi < 0 || hi > 255 {
             std::hint::cold_path();
-            return err!(Value);
+            return err!(NaN, "[`C] '*' overflow.");
         }
         Ok(hi as u8)
     },
@@ -319,7 +319,7 @@ create_op_generic!(
 create_op_generic!(
     max,
     |a, b| {
-        crate::utils::symbols::scalar_op!("[`I] >.", a, b,
+        crate::utils::symbols::scalar_op!("[`I] '>.'", a, b,
             [l, r] = { std::cmp::max(*l, *r) }; { std::cmp::max(l, *r) }; { std::cmp::max(*l, r) };
         )
         .map(List::Integers)
@@ -327,7 +327,7 @@ create_op_generic!(
     {
         let mut a = a;
         let mut b = b;
-        crate::utils::symbols::scalar_op!("[`F] >.", a, b,
+        crate::utils::symbols::scalar_op!("[`F] '>.'", a, b,
             [l, r] = { std::cmp::max(*l, *r) }; { std::cmp::max(l, *r) }; { std::cmp::max(*l, r) };
         )
         .map(List::Doubles)
@@ -344,7 +344,7 @@ create_op_generic!(
 create_op_generic!(
     min,
     |a, b| {
-        crate::utils::symbols::scalar_op!("[`I] <.", a, b,
+        crate::utils::symbols::scalar_op!("[`I] '<.'", a, b,
             [l, r] = { std::cmp::min(*l, *r) }; { std::cmp::min(l, *r) }; { std::cmp::min(*l, r) };
         )
         .map(List::Integers)
@@ -352,7 +352,7 @@ create_op_generic!(
     {
         let mut a = a;
         let mut b = b;
-        crate::utils::symbols::scalar_op!("[`F] <.", a, b,
+        crate::utils::symbols::scalar_op!("[`F] '<.'", a, b,
             [l, r] = { std::cmp::min(*l, *r) }; { std::cmp::min(l, *r) }; { std::cmp::min(*l, r) };
         )
         .map(List::Doubles)
@@ -371,7 +371,7 @@ create_op_generic!(
     |a, b| {
         let mut a = a.cast_f64().unwrap();
         let mut b = b.cast_f64().unwrap();
-        crate::utils::symbols::scalar_op!("[`I] ^", a, b,
+        crate::utils::symbols::scalar_op!("[`I] '^'", a, b,
             [l, r] = { l.powf(*r) }; { l.powf(*r) }; { l.powf(r) };
         )
         .map(List::Doubles)
@@ -379,7 +379,7 @@ create_op_generic!(
     {
         let mut a = a;
         let mut b = b;
-        crate::utils::symbols::scalar_op!("[`F] ^", a, b,
+        crate::utils::symbols::scalar_op!("[`F] '^'", a, b,
             [l, r] = { l.powf(*r) }; { l.powf(*r) }; { l.powf(r) };
         )
         .map(List::Doubles)
@@ -390,7 +390,7 @@ create_op_generic!(
         let hi = (a as i64).pow(b as u32);
         if hi < 0 || hi > 255 {
             std::hint::cold_path();
-            return err!(Value);
+            return err!(NaN, "[`C] '^' overflow.");
         }
         Ok(hi as u8)
     },
@@ -404,27 +404,27 @@ create_op_generic!(
     {
         if b == 0 {
             std::hint::cold_path();
-            return err!(NaN);
+            return err!(NaN, "divide by zero.");
         }
         Ok(a / b)
     },
     {
         if b == 0. {
             std::hint::cold_path();
-            return err!(NaN);
+            return err!(NaN, "divide by zero.");
         }
         Ok(a / b)
     },
     {
         if b == 0 {
             std::hint::cold_path();
-            return err!(NaN);
+            return err!(NaN, "divide by zero.");
         }
 
         let hi = a as i64 / b as i64;
         if hi < 0 || hi > 255 {
             std::hint::cold_path();
-            return err!(Value);
+            return err!(NaN, "[`C] '%' overflow.");
         }
         Ok(hi as u8)
     },
@@ -438,27 +438,27 @@ create_op_generic!(
     {
         if b == 0 {
             std::hint::cold_path();
-            return err!(NaN);
+            return err!(NaN, "divide by zero.");
         }
         Ok(a.rem_euclid(b))
     },
     {
         if b == 0. {
             std::hint::cold_path();
-            return err!(NaN);
+            return err!(NaN, "divide by zero.");
         }
         Ok(OrderedFloat(a.into_inner().rem_euclid(b.into_inner())))
     },
     {
         if b == 0 {
             std::hint::cold_path();
-            return err!(NaN);
+            return err!(NaN, "divide by zero.");
         }
 
         let hi = (a as i64).rem_euclid(b as i64);
         if hi < 0 || hi > 255 {
             std::hint::cold_path();
-            return err!(Value);
+            return err!(NaN, "[`C] '|' overflow.");
         }
         Ok(hi as u8)
     },
@@ -469,13 +469,13 @@ create_op_generic!(
 create_op_generic!(
     binom,
     |a, b| {
-        crate::utils::symbols::scalar_op!("[`I] !", a, b,
+        crate::utils::symbols::scalar_op!("[`I] '!'", a, b,
             [l, r] = { binom_i64(*l, *r) }; { binom_i64(l, *r) }; { binom_i64(*l, r) };
         )
         .map(List::Integers)
     },
     {
-        crate::utils::symbols::scalar_op!("[`F] !", a, b,
+        crate::utils::symbols::scalar_op!("[`F] '!'", a, b,
             [l, r] = { binom_f64(*l, *r) }; { binom_f64(l, *r) }; { binom_f64(*l, r) };
         )
         .map(List::Doubles)
@@ -575,20 +575,20 @@ impl_numeric_traits![i64, u8];
 macro_rules! impl_self_ops {
     ($($t:ty)|*) => {$(
         impl_self_ops! {
-            $t, Add, add, add;
-            $t, WrappingAdd, wrapping_add, wrapping_add;
-            $t, Sub, sub, sub;
-            $t, Mul, mul, mul;
-            $t, Div, div, div;
-            $t, Rem, rem, rem_euclid;
+            $t, Add, add, add, "'+'";
+            $t, WrappingAdd, wrapping_add, wrapping_add, "'+:'";
+            $t, Sub, sub, sub, "'-'";
+            $t, Mul, mul, mul, "'*'";
+            $t, Div, div, div, "'%'";
+            $t, Rem, rem, rem_euclid, "'|'";
         }
     )*};
 
-    ($($t:ty, $tr:ty, $name:ident, $fn:ident);*;) => {$(
+    ($($t:ty, $tr:ty, $name:ident, $fn:ident, $tag:expr);*;) => {$(
         impl $tr for Array<$t> {
             type Output = $crate::utils::error::Status<Array<$t>>;
             fn $name(mut self, mut rhs: Self) -> Self::Output {
-                scalar_op!(concat!("general: ", stringify!(name)), self, rhs, $fn)
+                scalar_op!($tag, self, rhs, $fn)
             }
         }
     )*};

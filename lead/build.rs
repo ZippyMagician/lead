@@ -22,11 +22,7 @@ fn main() -> std::io::Result<()> {
     entries.sort();
     let mut code = format!("pub const IMPORTS: [(&str, &str); {}] = [\n", entries.len());
     for (name, path) in &entries {
-        code.push_str(&format!(
-            "   ({:?}, include_str!({:?})),\n",
-            name,
-            path.to_string_lossy(),
-        ));
+        code.push_str(&format!("   ({:?}, include_str!({:?})),\n", name, path.to_string_lossy(),));
     }
     code.push_str("];\n");
 

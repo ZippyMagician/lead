@@ -153,11 +153,8 @@ impl Exec {
                 Accessor(head, body) => {
                     let sc = self.scope.clone();
                     let s = sc.borrow();
-                    let map = s.get(head).ok_or(Error::Scope)?.to_map()?;
-                    let f = map
-                        .get_into(&body[0], &body[1..])
-                        .map(|n| unsafe { n.as_function_unchecked() })
-                        .ok_or(Error::Domain)?;
+                    let map = s.get(head)?.to_map()?;
+                    let f = map.get_into(&body[0], &body[1..])?.as_function()?;
                     self.right = Some(self.exec_function(f, line, &mut i)?);
                 }
                 #[cfg(feature = "wasm")]
@@ -194,7 +191,7 @@ impl Exec {
             Primitive(l) => Ok(l.into()),
             PrimitiveString(l) => Ok(l.into()),
             PrimitiveBoxes(l) => Ok(l.into()),
-            Literal(l) => self.scope.borrow().get(l).ok_or(Error::Scope),
+            Literal(l) => self.scope.borrow().get(l),
             LiteralInternal(s) => self.scope.borrow().internals.borrow().get(s).cloned(),
             Assign { head, body } => {
                 let list = self.exec_instant(Node::Group(body))?;
@@ -219,7 +216,7 @@ impl Exec {
                 }
                 let res = self.right.take();
                 self.right = prev;
-                Ok(res.ok_or(Error::Value)?)
+                Ok(res.ok_or_else(|| err!(Value, "If statement did not yield value."; ?))?)
             }
             Map(m) => {
                 let mut map = map::Map::new();
@@ -247,7 +244,7 @@ impl Exec {
                                 .internals
                                 .borrow()
                                 .exec_internal(s, right, None, &self.scope, &self.arena)?
-                                .ok_or(Error::Domain)?
+                                .ok_or_else(|| err!(Domain, "Could not run internal '[]{s}'."; ?))?
                                 .to_function()?
                         } else {
                             self.exec_train(body)?
@@ -259,12 +256,7 @@ impl Exec {
             }
             Accessor(head, body) => {
                 let s = self.scope.borrow();
-                s.get(head)
-                    .ok_or(Error::Scope)?
-                    .as_map()?
-                    .get_into(&body[0], &body[1..])
-                    .cloned()
-                    .ok_or(Error::Domain)
+                s.get(head)?.as_map()?.get_into(&body[0], &body[1..]).cloned()
             }
             _ => unreachable!(),
         }
@@ -276,13 +268,11 @@ impl Exec {
             Ok(())
         } else if let Assignment::Accessor(head, body) = &acc {
             let mut sc = self.scope.borrow_mut();
-            let m = sc.get_mut(head).ok_or(Error::Scope)?.as_map_mut()?;
+            let m = sc.get_mut(head)?.as_map_mut()?;
             let last = if body.len() == 1 {
                 m
             } else {
-                m.get_into_mut(&body[0], &body[1..body.len() - 1])
-                    .ok_or(Error::Domain)?
-                    .as_map_mut()?
+                m.get_into_mut(&body[0], &body[1..body.len() - 1])?.as_map_mut()?
             };
             last.insert(body.last().unwrap(), list);
             Ok(())
@@ -301,9 +291,7 @@ impl Exec {
                     continue;
                 }
 
-                let Some(t) = map.get(name).cloned() else {
-                    return err!(ValueS, format!("No key '{name}' found while destructuring map."));
-                };
+                let t = map.get(name).cloned()?;
                 sc.set(name, t);
             }
             Ok(())
@@ -311,10 +299,11 @@ impl Exec {
             let mut sc = self.scope.borrow_mut();
             let list = list
                 .to_list()
-                .map_err(|_| Error::ValueS("Cannot destructure a non-list type.".into()))?;
+                .map_err(|_| err!(Value, "Cannot destructure a non-list type."; ?))?;
             if list.is_empty() || list.is_scalar() && names.len() > 1 {
+                std::hint::cold_path();
                 return err!(
-                    ValueS,
+                    Value,
                     format!("Cannot destructure:\n{list}\n:into {} values", names.len())
                 );
             }
@@ -327,8 +316,9 @@ impl Exec {
                 leading = &[1];
             }
             if names.len() > *trail {
+                std::hint::cold_path();
                 return err!(
-                    ValueS,
+                    Value,
                     format!("Cannot destructure:\n{list}\n:into {} values", names.len())
                 );
             }
@@ -385,7 +375,7 @@ impl Exec {
     ) -> Status<Type> {
         if self.block && name == "v" {
             if self.right.is_none() {
-                return err!(Argument);
+                return err!(Argument, "Missing argument for 'v'.");
             }
             let mut left = None;
             let right = self.right.take().unwrap();
@@ -414,7 +404,7 @@ impl Exec {
                 }
             }
         } else {
-            let typ = self.scope.borrow().get(name).ok_or(Error::Scope)?;
+            let typ = self.scope.borrow().get(name)?;
             if typ.is_function() {
                 let f = unsafe { typ.as_function_unchecked() };
                 self.exec_function(f, list, i)
@@ -435,14 +425,14 @@ impl Exec {
         drop(sc);
         if !it.has(name) {
             drop(it);
-            return err!(Scope);
+            return err!(Scope, format!("Internal '[]{name}' not does exist."));
         }
 
         if it.is_instant(name) {
             Ok(Some(it.get(name)?.clone()))
         } else {
             if self.right.is_none() {
-                return err!(Argument);
+                return err!(Argument, format!("Missing argument for '[]{name}'."));
             }
             let mut left = None;
             let right = self.right.take().unwrap();
@@ -461,7 +451,7 @@ impl Exec {
         &mut self, f: &Function, line: &mut [Node<'a>], i: &mut usize,
     ) -> Status<Type> {
         if self.right.is_none() {
-            return err!(Argument);
+            return err!(Argument, "Missing argument for function.");
         }
         let right = self.right.take().unwrap();
         // TODO: Check is value is map, support alternate block calls
@@ -529,7 +519,7 @@ impl Exec {
                     let (v, r) = self.reference.as_ref().unwrap();
                     f = Function::Callable(v.clone(), *r);
                 } else {
-                    f = self.scope.borrow().get(n).ok_or(Error::Scope)?.to_function()?;
+                    f = self.scope.borrow().get(n)?.to_function()?;
                 }
             } else if let Node::LiteralInternal(s) = n {
                 f = self.scope.borrow().internals.borrow().get(s)?.clone().to_function()?;
@@ -538,12 +528,8 @@ impl Exec {
             } else if let Node::Accessor(head, body) = n {
                 let sc = self.scope.clone();
                 let s = sc.borrow();
-                let map = s.get(head).ok_or(Error::Scope)?.to_map()?;
-                f = map
-                    .get_into(&body[0], &body[1..])
-                    .map(|n| unsafe { n.as_function_unchecked() })
-                    .ok_or(Error::Domain)?
-                    .clone();
+                let map = s.get(head)?.to_map()?;
+                f = map.get_into(&body[0], &body[1..])?.as_function()?.clone();
             } else {
                 return err!(Syntax, "Unexpected node in train");
             }
@@ -620,7 +606,7 @@ impl Exec {
                     .internals
                     .borrow()
                     .exec_internal(s, right, None, &self.scope, &self.arena)?
-                    .ok_or(Error::Domain)?
+                    .ok_or_else(|| err!(Domain, format!("Internal '[]{s}' not found."); ?))?
                     .to_function()?
             } else {
                 self.exec_train(body)?
@@ -631,13 +617,11 @@ impl Exec {
             } else if let Assignment::Accessor(head, body) = head {
                 let s = self.scope.clone();
                 let mut sc = s.borrow_mut();
-                let m = sc.get_mut(head).ok_or(Error::Scope)?.as_map_mut()?;
+                let m = sc.get_mut(head)?.as_map_mut()?;
                 let last = if body.len() == 1 {
                     m
                 } else {
-                    m.get_into_mut(&body[0], &body[1..body.len() - 1])
-                        .ok_or(Error::Domain)?
-                        .as_map_mut()?
+                    m.get_into_mut(&body[0], &body[1..body.len() - 1])?.as_map_mut()?
                 };
                 last.insert_function(body.last().unwrap(), res)?;
             } else if let Assignment::Internal(head) = head {
@@ -645,7 +629,7 @@ impl Exec {
                 let mut it = sc.internals.borrow_mut();
                 it.write_internal(head, res.into())?;
             } else if let Assignment::Destruct(_) = head {
-                return err!(ValueS, "Cannot destructure non-instant expression.");
+                return err!(Value, "Cannot destructure non-instant expression.");
             }
         }
 
@@ -679,7 +663,10 @@ impl Exec {
             (TokenTag::Symbol, "~") => self.right = None,
             // Get type
             (TokenTag::Symbol, "?") => {
-                let right = self.right.take().ok_or(Error::Argument)?;
+                let right = self
+                    .right
+                    .take()
+                    .ok_or_else(|| err!(Argument, "Missing argument for tag '[?]'."; ?))?;
                 if right.is_map() {
                     self.right = Some(List::string("[:]").into());
                 } else if right.is_function() {
@@ -694,21 +681,28 @@ impl Exec {
                 }
             }
             (TokenTag::Symbol, ">") => {
-                let right = self.right.take().ok_or(Error::Argument)?;
+                let right = self
+                    .right
+                    .take()
+                    .ok_or_else(|| err!(Argument, "Missing argument for tag '[>]'."; ?))?;
                 if right.is_empty() || right.is_map() {
-                    return err!(Value);
+                    return err!(Value, "Cannot take type of provided instant.");
                 }
                 // SAFETY: `is_empty` returns true for functions
                 let right = unsafe { right.to_list_unchecked() };
                 if right.get_type() != b'X' {
-                    return err!(Domain);
+                    return err!(Domain, "Cannot take from non-boxed type.");
                 }
                 let obj = unsafe { right.listx_unchecked()[0].steal_box() };
                 // Can treat a stolen function as an actual function
                 self.right = Some(obj);
             }
             (TokenTag::String, s) if s.len() == 1 => {
-                let right = self.right.take().ok_or(Error::Value)?.to_list()?;
+                let right = self
+                    .right
+                    .take()
+                    .ok_or_else(|| err!(Argument, "Missing argument to cast."; ?))?
+                    .to_list()?;
                 if right.is_empty() {
                     self.right = Some(right.into());
                 } else {
@@ -739,7 +733,7 @@ impl Exec {
                 return Ok(Type::Function(Function::Callable(v.clone(), *r)));
             }
 
-            let t = self.scope.borrow().get(name).ok_or(Error::Scope)?;
+            let t = self.scope.borrow().get(name)?;
             Ok(t)
         } else if let Node::LiteralInternal(name) = node {
             let t = self.scope.borrow().internals.borrow().get(name)?.clone();
@@ -747,8 +741,8 @@ impl Exec {
         } else if let Node::Accessor(head, body) = node {
             let sc = self.scope.clone();
             let s = sc.borrow();
-            let map = s.get(head).ok_or(Error::Scope)?.to_map()?;
-            let t = map.get_into(&body[0], &body[1..]).ok_or(Error::Domain)?.clone();
+            let map = s.get(head)?.to_map()?;
+            let t = map.get_into(&body[0], &body[1..])?.clone();
             Ok(t)
         } else {
             err!(Syntax, "Unsupported node provided to operator")

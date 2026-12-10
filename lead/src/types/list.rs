@@ -150,7 +150,7 @@ impl List {
     pub fn as_arrayc(&self) -> Status<&Array<u8>> {
         match self {
             Self::String(a) => Ok(a),
-            _ => err!(ValueS, "Expected string."),
+            _ => err!(Value, "Expected string."),
         }
     }
 
@@ -198,7 +198,7 @@ impl List {
     pub fn arrayx(self) -> Status<Array<Boxed>> {
         match self {
             Self::Boxes(a) => Ok(a),
-            _ => err!(ValueS, "Expected array of boxes."),
+            _ => err!(Value, "Expected array of boxes."),
         }
     }
 
@@ -224,37 +224,37 @@ impl List {
 
     #[inline]
     pub fn listi(&self) -> Status<&[i64]> {
-        if let Self::Integers(l) = &self { Ok(l.list()) } else { err!(Value) }
+        if let Self::Integers(l) = &self { Ok(l.list()) } else { err!(Value, "List not [`I].") }
     }
 
     #[inline]
     pub fn listi_mut(&mut self) -> Status<&mut [i64]> {
-        if let Self::Integers(l) = self { Ok(l.list_mut()) } else { err!(Value) }
+        if let Self::Integers(l) = self { Ok(l.list_mut()) } else { err!(Value, "List not [`I].") }
     }
 
     #[inline]
     pub fn listf(&self) -> Status<&[OrderedFloat<f64>]> {
-        if let Self::Doubles(l) = &self { Ok(l.list()) } else { err!(Value) }
+        if let Self::Doubles(l) = &self { Ok(l.list()) } else { err!(Value, "List not [`F].") }
     }
 
     #[inline]
     pub fn listf_mut(&mut self) -> Status<&mut [OrderedFloat<f64>]> {
-        if let Self::Doubles(l) = self { Ok(l.list_mut()) } else { err!(Value) }
+        if let Self::Doubles(l) = self { Ok(l.list_mut()) } else { err!(Value, "List not [`F].") }
     }
 
     #[inline]
     pub fn listb(&self) -> Status<&[bool]> {
-        if let Self::Booleans(l) = &self { Ok(l.list()) } else { err!(Value) }
+        if let Self::Booleans(l) = &self { Ok(l.list()) } else { err!(Value, "List not [`B].") }
     }
 
     #[inline]
     pub fn listc(&self) -> Status<&[u8]> {
-        if let Self::String(l) = &self { Ok(l.list()) } else { err!(Value) }
+        if let Self::String(l) = &self { Ok(l.list()) } else { err!(Value, "List not [`C].") }
     }
 
     #[inline]
     pub fn listx(&self) -> Status<&[Boxed]> {
-        if let Self::Boxes(l) = &self { Ok(l.list()) } else { err!(Value) }
+        if let Self::Boxes(l) = &self { Ok(l.list()) } else { err!(Value, "List not [`X].") }
     }
 
     #[inline(always)]
@@ -623,7 +623,7 @@ impl<T: Scalar> Array<T> {
     pub fn as_scalar(&self) -> Status<T> {
         match self.list() {
             [x] => Ok(*x),
-            _ => err!(ValueS, "expected scalar"),
+            _ => err!(Value, "expected scalar"),
         }
     }
 

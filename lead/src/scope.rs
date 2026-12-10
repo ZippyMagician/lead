@@ -7,7 +7,7 @@ use crate::function::Function;
 use crate::types::Type;
 use crate::types::list::List;
 use crate::utils::Arena;
-use crate::utils::error::{Error, Status, err};
+use crate::utils::error::{Status, err};
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -64,15 +64,21 @@ impl ScopeInternal {
         self.env.contains_key(name) || self.parent.as_ref().is_some_and(|s| s.borrow().has(name))
     }
 
-    pub fn get(&self, name: &str) -> Option<Type> {
-        match self.env.get(name) {
-            Some(t) => Some(t.clone()),
-            None => self.parent.as_ref()?.borrow().get(name),
+    pub fn get(&self, name: &str) -> Status<Type> {
+        match (self.env.get(name), self.parent.as_ref()) {
+            (Some(t), _) => Ok(t.clone()),
+            (None, Some(p)) => p.borrow().get(name),
+            _ => {
+                std::hint::cold_path();
+                err!(Scope, format!("Could not find {name:?} in scope."))
+            }
         }
     }
 
-    pub fn get_mut(&mut self, name: &str) -> Option<&mut Type> {
-        self.env.get_mut(name)
+    pub fn get_mut(&mut self, name: &str) -> Status<&mut Type> {
+        self.env
+            .get_mut(name)
+            .ok_or_else(|| err!(Scope, format!("Could not find {name:?} in scope."); ?))
     }
 
     pub fn set(&mut self, name: &str, t: Type) {
@@ -266,7 +272,9 @@ impl Internals {
 
     #[inline]
     pub(crate) fn get(&self, name: &str) -> Status<&Type> {
-        self.map.get(name).ok_or(Error::Scope)
+        self.map
+            .get(name)
+            .ok_or_else(|| err!(Scope, format!("Could not find {name:?} in scope."); ?))
     }
 
     // SAFETY: Assumes called checks ahead of time if it is instant
@@ -289,7 +297,9 @@ impl Internals {
                             break 'c Cow::Borrowed(contents);
                         }
                     }
-                    Cow::Owned(std::fs::read_to_string(&name).map_err(|_| Error::Scope)?)
+                    Cow::Owned(std::fs::read_to_string(&name).map_err(
+                        |_| err!(Scope, format!("File {name:?} not found to import."); ?),
+                    )?)
                 };
                 let scope = new_scope();
                 let mut l = crate::lex::Lexer::new(&contents);
@@ -338,7 +348,7 @@ impl Internals {
             b"extern" => {
                 use std::path::{Path, absolute};
                 if b.is_some() {
-                    return crate::err!(Domain);
+                    return crate::err!(Domain, "'[]extern' supports only 1 arg.");
                 }
                 let name = format!("{a}");
                 let path = absolute(Path::new(&name)).unwrap();
@@ -352,7 +362,7 @@ impl Internals {
             b"link" => {
                 use crate::ffi::*;
                 if b.is_some() {
-                    return crate::err!(Domain);
+                    return crate::err!(Domain, "'[]link' supports only 1 arg.");
                 }
                 let name = format!("{a}");
                 let sym = internal::link_symbol(&name)?;
@@ -375,14 +385,14 @@ impl Internals {
             b"foreign" => {
                 use crate::ffi::*;
                 let Some(b) = b else {
-                    return crate::err!(Domain);
+                    return crate::err!(Domain, "'[]foreign' requires 2 args.");
                 };
 
                 let name = format!("{a}");
                 let args = match b.to_list()? {
                     s @ List::String(_) => vec![crate::types::scalar::boxed(arena, s)?],
                     List::Boxes(b) => b.list().to_vec(),
-                    _ => return err!(Domain),
+                    _ => return err!(Domain, "'[]foreign' left arg. must be [`C] or [`X]."),
                 };
 
                 let args = ExternTypes::from_strings(args)?;
@@ -391,7 +401,8 @@ impl Internals {
                 Ok(Some(
                     crate::function!(move |a, b, _| {
                         if b.is_some() {
-                            return err!(Argument);
+                            std::hint::cold_path();
+                            return err!(Argument, "Foreign functions only take 1 arg.");
                         }
                         internal::call_symbol(sym.clone(), Some(&args), &ar, a.to_list()?, None)
                             .map(Type::from)
@@ -400,8 +411,8 @@ impl Internals {
                 ))
             }
             #[cfg(not(feature = "wasm"))]
-            b"STDOUT" => err!(Domain),
-            b"RANGEI" | b"IO" => err!(Domain),
+            b"STDOUT" => err!(Domain, format!("Cannot treat {name:?} as executable.")),
+            b"RANGEI" | b"IO" => err!(Domain, format!("Cannot treat {name:?} as executable.")),
             _ => self
                 .map
                 .get(name)
@@ -432,9 +443,9 @@ impl Internals {
         if name.as_bytes() == b"BOXC" {
             let v = v.to_list()?;
             if v.len() != 11 && v.len() != 1 {
-                return err!(Domain);
+                return err!(Domain, "Invalid length for '[]BOXC', must be 1 or 11.");
             } else if v.get_type() != b'C' {
-                return err!(Domain);
+                return err!(Domain, "Invalid type assigned to '[]BOXC', must be [`C].");
             }
             use crate::utils::{BOXES, BOXES_BL, BOXES_BR, BOXES_TL, BOXES_TR};
             let s = str::from_utf8(unsafe { v.listc_unchecked() })?.chars();
@@ -476,18 +487,18 @@ impl Internals {
             return Ok(());
         } else if name.as_bytes() == b"IO" {
             if !v.is_scalar() {
-                return err!(Domain);
+                return err!(Domain, "'[]IO' must be a scalar.");
             }
             let v = v.to_list()?.to_cast(b'I')?;
             if unsafe { v.listi_unchecked()[0] } < 0 {
-                return err!(NaN);
+                return err!(NaN, "'[]IO' must be a positive int.");
             }
             self.map.insert("IO", v.into());
             return Ok(());
         }
 
         if !self.map.contains_key(name) {
-            return err!(Scope);
+            return err!(Scope, format!("Internal '[]{name}' not found."));
         }
 
         self.map.insert(mstat(name), v);

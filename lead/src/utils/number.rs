@@ -1,4 +1,4 @@
-use super::error::{Status, err};
+use super::error::Status;
 
 use ordered_float::{FloatCore, OrderedFloat};
 
@@ -28,7 +28,7 @@ pub fn parse_number(string: &str) -> Status<i64> {
     if string.contains('e') {
         match string.parse::<f64>() {
             Ok(n) => Ok(unsafe { n.to_int_unchecked::<i64>() }),
-            _ => err!(NaN),
+            Err(err) => Err(err.into()),
         }
     } else {
         Ok(string.parse::<i64>()?)

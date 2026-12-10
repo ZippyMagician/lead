@@ -40,7 +40,7 @@ pub enum Operator {
 #[inline]
 pub(crate) fn atop_bind(l: Type, r: Type) -> Status<Function> {
     if l.is_instant() && r.is_instant() {
-        return err!(Domain);
+        return err!(Domain, "'&' cannot bind 2 instants.");
     }
 
     if l.is_instant() {
@@ -65,7 +65,7 @@ pub(crate) fn atop_bind(l: Type, r: Type) -> Status<Function> {
 #[inline]
 pub(crate) fn hook_default(l: Type, r: Type) -> Status<Function> {
     if l.is_instant() && r.is_instant() {
-        return err!(Domain);
+        return err!(Domain, "'&:' cannot bind 2 instants.");
     }
 
     if l.is_instant() {
@@ -95,7 +95,7 @@ pub(crate) fn hook_default(l: Type, r: Type) -> Status<Function> {
 #[inline]
 pub(crate) fn over_rank(l: Type, r: Type) -> Status<Function> {
     if l.is_instant() {
-        return err!(Domain);
+        return err!(Domain, "'@' left function cannot be instant.");
     }
 
     if r.is_instant() {
@@ -103,36 +103,29 @@ pub(crate) fn over_rank(l: Type, r: Type) -> Status<Function> {
         let r = r.to_list()?;
 
         if r.is_empty() || r.len() > 2 {
-            return err!(Domain);
+            return err!(Domain, "'@' invalid length of rank [1-2].");
         } else if r.is_scalar() {
             let mut n = iter_ints!(r, |it| it.next().unwrap());
-            if n > 99 {
+            if n > 99 || n < 0 {
                 n = 99
-            }
-            if n < 0 {
-                return err!(Domain);
             }
             let n = n as u8;
             Ok(l.apply_r(n, [n, n]))
-        } else if r.len() == 2 {
+        } else {
+            // r.len() == 2
             let mut a;
             let mut b;
             iter_ints!(r, |it| {
                 a = it.next().unwrap();
                 b = it.next().unwrap();
             });
-            if a > 99 {
+            if a > 99 || a < 0 {
                 a = 99
             }
-            if b > 99 {
+            if b > 99 || b < 0 {
                 b = 99
             }
-            if a < 0 || b < 0 {
-                return err!(Domain);
-            }
             Ok(l.apply_rd([a as u8, b as u8]))
-        } else {
-            err!(Domain)
         }
     } else {
         let l = unsafe { l.to_function_unchecked() };
@@ -282,7 +275,7 @@ pub(crate) fn repeat_until(l: Type, r: Type) -> Status<Function> {
     if r.is_scalar() {
         let count = iter_ints!(unsafe { r.to_list_unchecked() }, |it| it.next().unwrap());
         if count < 0 {
-            return err!(Domain);
+            return err!(Domain, "'\".' cannot take negative count.");
         }
 
         Ok(function!(99, [99, 99], move |mut a, b, o| {
@@ -309,7 +302,7 @@ pub(crate) fn repeat_until(l: Type, r: Type) -> Status<Function> {
         let counts = iter_ints!(unsafe { r.to_list_unchecked() }, |it| it.collect::<Vec<i64>>());
         for c in &counts {
             if *c < 0 {
-                return err!(Domain);
+                return err!(Domain, "'\".' cannot take negative count(s).");
             }
         }
 
@@ -381,6 +374,6 @@ pub(crate) fn repeat_until(l: Type, r: Type) -> Status<Function> {
             }
         }))
     } else {
-        err!(Domain)
+        err!(Domain, "'\".' invalid operands.")
     }
 }

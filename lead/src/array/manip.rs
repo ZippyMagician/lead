@@ -47,7 +47,7 @@ pub(crate) fn concat<T: Scalar>(a: Array<T>, b: Array<T>, o: &Opts) -> Status<Ar
             let mut r = SmallVec::from(a.rank());
             let last = r.len() - 1;
             if r[0..last].iter().zip(&b.rank()[0..last]).any(|(a, b)| a != b) {
-                return err!(Rank, "dyadic ,");
+                return err!(Rank, "',' dyadic.");
             }
             r[last] += b.rank()[last];
 
@@ -61,7 +61,7 @@ pub(crate) fn concat<T: Scalar>(a: Array<T>, b: Array<T>, o: &Opts) -> Status<Ar
             let mut r = SmallVec::from(a.rank());
             let last = b.dims() - 1;
             if r[0..last].iter().zip(&b.rank()[0..last]).any(|(a, b)| a != b) {
-                return err!(Rank, "dyadic ,");
+                return err!(Rank, "',' dyadic.");
             }
             r[last] += b.rank()[last];
 
@@ -78,7 +78,7 @@ pub(crate) fn concat<T: Scalar>(a: Array<T>, b: Array<T>, o: &Opts) -> Status<Ar
             let mut r = SmallVec::from(b.rank());
             let last = a.dims() - 1;
             if r[0..last].iter().zip(&a.rank()[0..last]).any(|(a, b)| a != b) {
-                return err!(Rank, "dyadic ,");
+                return err!(Rank, "',' dyadic.");
             }
             r[last] += a.rank()[last];
 
@@ -119,17 +119,17 @@ pub(crate) fn concat<T: Scalar>(a: Array<T>, b: Array<T>, o: &Opts) -> Status<Ar
         long.starts_with(short)
     };
     if !ok {
-        return err!(Rank, "dyadic ,");
+        return err!(Rank, "',' dyadic.");
     }
 
     if ad.abs_diff(bd) > 1 {
-        return err!(Rank, "dyadic ,");
+        return err!(Rank, "',' dyadic.");
     }
     let r = ad.max(bd).max(1);
     let at = |c: &[usize], i: usize| c.get(i).copied().unwrap_or(1);
 
     if (0..r - 1).any(|i| at(ca, i) != at(cb, i)) {
-        return err!(Rank, "dyadic ,");
+        return err!(Rank, "',' dyadic.");
     }
 
     let al = a.list();

@@ -28,7 +28,7 @@ pub fn maybe_utf8(v: Type) -> Status<String> {
         let lines = unsafe { list.listc_unchecked() };
         for line in lines.chunks_exact(list.rank()[0]) {
             if str::from_utf8(line).is_err() {
-                return err!(ValueS, "Attempt to display invalid UTF-8 string.");
+                return err!(Value, "Attempt to display invalid UTF-8 string.");
             }
         }
         Ok(format!("{list}"))
@@ -52,14 +52,12 @@ pub fn is_instant(node: &Node<'_>, scope: &Scope) -> bool {
         PrimitiveString(_) => true,
         PrimitiveBoxes(_) => true,
         Assign { body, .. } if body.last().is_none_or(|n| is_instant(n, scope)) => true,
-        Literal(s) => scope.borrow().get(s).is_some_and(|m| m.is_instant()),
+        Literal(s) => scope.borrow().get(s).is_ok_and(|m| m.is_instant()),
         LiteralInternal(s) => scope.borrow().internals.borrow().is_instant(s),
         Group(body) => body.last().is_none_or(|n| is_instant(n, scope)),
         // lmao
-        Accessor(head, body) => scope.borrow().get(head).is_some_and(|n| {
-            n.as_map()
-                .ok()
-                .is_some_and(|n| n.get_into(&body[0], &body[1..]).is_some_and(|n| n.is_instant()))
+        Accessor(head, body) => scope.borrow().get(head).is_ok_and(|n| {
+            n.as_map().is_ok_and(|n| n.get_into(&body[0], &body[1..]).is_ok_and(|n| n.is_instant()))
         }),
         If { .. } => true, // Statements (almost) always yield something
         Map(_) => true,

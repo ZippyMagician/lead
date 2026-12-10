@@ -40,7 +40,7 @@ where
             },
             _ => {
                 std::hint::cold_path();
-                return err!(Value);
+                return err!(Box);
             }
         };
         Ok(res)

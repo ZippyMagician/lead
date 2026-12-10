@@ -80,7 +80,7 @@ impl Scalar for i64 {
 
     #[inline(always)]
     fn to_char(&self) -> Status<u8> {
-        if *self >= 0 && *self < 256 { Ok(*self as u8) } else { err!(ValueS, "Invalid character.") }
+        if *self >= 0 && *self < 256 { Ok(*self as u8) } else { err!(Value, "Invalid character.") }
     }
 
     #[inline(always)]
@@ -138,9 +138,9 @@ impl Scalar for OrderedFloat<f64> {
     fn to_char(&self) -> Status<u8> {
         if self.fract() == 0. {
             let u: i32 = self.floor().as_();
-            if u >= 0 && u < 256 { Ok(u as u8) } else { err!(ValueS, "Invalid character.") }
+            if u >= 0 && u < 256 { Ok(u as u8) } else { err!(Value, "Invalid character.") }
         } else {
-            err!(ValueS, "Float is not a whole number, cannot convert to character.")
+            err!(Value, "Float is not a whole number, cannot convert to character.")
         }
     }
 
@@ -282,7 +282,7 @@ impl Scalar for Boxed {
 
     #[inline(always)]
     fn cast_to<T: Scalar>(v: Rc<Boxed>, l: usize) -> Status<Rc<T>> {
-        err!(Domain)
+        err!(Value, "Cannot convert from boxed value.")
     }
 
     #[inline(always)]
@@ -297,28 +297,28 @@ impl Scalar for Boxed {
 
     #[inline(always)]
     fn to_num(&self) -> Status<i64> {
-        err!(ValueS, "Cannot convert from boxed value.")
+        err!(Value, "cast [`X] to [`X]")
     }
 
     #[inline(always)]
     fn to_float(&self) -> Status<OrderedFloat<f64>> {
-        err!(ValueS, "Cannot convert from boxed value.")
+        err!(Value, "cast [`X] to [`F]")
     }
 
     #[inline(always)]
     fn to_bool(&self) -> Status<bool> {
-        err!(ValueS, "Cannot convert from boxed value.")
+        err!(Value, "cast [`X] to [`B].")
     }
 
     #[inline(always)]
     fn to_char(&self) -> Status<u8> {
-        err!(ValueS, "Cannot convert from boxed value.")
+        err!(Value, "cast [`X] to [`C]")
     }
 
     #[inline(always)]
     fn get_fill() -> Status<Boxed> {
         std::hint::cold_path();
-        err!(ValueS, "No valid fill type for boxes.")
+        err!(Value, "No valid fill type for [`X].")
     }
 
     #[inline(always)]

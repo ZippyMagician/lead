@@ -206,15 +206,13 @@ macro_rules! maybe_apply {
                 (|| $body)()
             } else {
                 #[allow(unused_mut)]
-                $crate::utils::function::apply_loosem(
-                    $o.a,
-                    $a.to_list_unchecked(),
-                    $o.rm,
-                    |$a| {
+                $crate::utils::function::apply_loosem($o.a, $a.to_list_unchecked(), $o.rm, |$a| {
+                    {
                         let mut $a = Type::List($a);
                         $body
-                    }?.to_list(),
-                )
+                    }?
+                    .to_list()
+                })
                 .map(Type::from)
             }
         }
@@ -236,10 +234,13 @@ macro_rules! maybe_apply {
                     $b.to_list_unchecked(),
                     $o.rd,
                     |$a, $b| {
-                        let mut $a = Type::List($a);
-                        let mut $b = Type::List($b);
-                        $body
-                    }?.to_list(),
+                        {
+                            let mut $a = Type::List($a);
+                            let mut $b = Type::List($b);
+                            $body
+                        }?
+                        .to_list()
+                    },
                 )
                 .map(Type::from)
             }
@@ -303,7 +304,7 @@ macro_rules! scalar_op {
             }
             Ok($b)
         } else {
-            err!(Rank, concat!("dyadic ", $op))
+            err!(Rank, concat!($op, " dyadic."))
         }
     };
 }

@@ -17,7 +17,7 @@ use crate::types::list::{Array, INLINE_SIZE, List};
 use crate::types::scalar::{self, Boxed, Scalar};
 
 use crate::utils;
-use utils::error::{Error, Status, err};
+use utils::error::{Status, err};
 use utils::function::*;
 use utils::list::*;
 use utils::symbols::*;
@@ -356,7 +356,7 @@ pub(super) fn reciprocal(a: List, o: &Opts) -> Status<List> {
                         .collect();
                     Ok(Integers(Array::new(rc, rank.len(), rank)))
                 }
-                _ => err!(Domain),
+                n => err!(Domain, format!("'%' invalid length of boolean mask: {n} > 64.")),
             }
         }
         String(s) => {
@@ -497,7 +497,7 @@ pub(super) fn axes(a: List, b: List, o: &Opts) -> Status<List> {
         iter_ints!(a, |indices| {
             for (i, idx) in indices.enumerate() {
                 if i >= b.dims() || idx < 0 {
-                    return err!(Domain);
+                    return err!(Domain, "'|:' provided invalid axes.");
                 }
                 let idx = idx as usize;
                 f.push(rank[idx]);
@@ -521,7 +521,7 @@ pub(super) fn rev(a: List, o: &Opts) -> Status<List> {
             let size: usize = r.iter().product();
             while !runs.is_empty() {
                 let Some(left) = runs.pop_front() else {
-                    return err!(Domain);
+                    return err!(Internal, "interpreter error(?).");
                 };
                 if let Some(right) = runs.pop_back() {
                     unsafe {
@@ -579,12 +579,12 @@ pub(super) fn rot(a: List, b: List, o: &Opts) -> Status<List> {
 pub(super) fn factorial(a: List, o: &Opts) -> Status<List> {
     match a {
         Integers(mut i) => {
-            for_0!(i; [n] = if *n < 0 { return err!(Value); } else if *n == 0 { 1 } else { (1..*n).product() });
+            for_0!(i; [n] = if *n < 0 { return err!(NaN, "'!' on negative number."); } else if *n == 0 { 1 } else { (1..*n).product() });
             Ok(Integers(i))
         }
         Doubles(d) => {
             let mut i = d.cast_i64().unwrap();
-            for_0!(i; [n] = if *n < 0 { return err!(Value); } else if *n == 0 { 1 } else { (1..*n).product() });
+            for_0!(i; [n] = if *n < 0 { return err!(NaN, "'!' on negative number."); } else if *n == 0 { 1 } else { (1..*n).product() });
             Ok(Integers(i))
         }
         a => {
@@ -594,7 +594,7 @@ pub(super) fn factorial(a: List, o: &Opts) -> Status<List> {
                     rank,
                     it.map(|n| {
                         if n < 0 {
-                            err!(Value)
+                            err!(NaN, "'!' on negative number.")
                         } else if n == 0 {
                             Ok(1)
                         } else {
@@ -630,12 +630,12 @@ pub(super) fn binom(a: Type, b: Type, o: &Opts) -> Status<Type> {
             Boxes(mut b) => {
                 for_0!(b; [k] = {
                     let key = k.unbox().to_string();
-                    let value = a.get(&key).ok_or(Error::Scope)?;
+                    let value = a.get(&key)?;
                     scalar::boxed_t(&o.a, value.clone())?
                 });
                 Ok(Type::List(Boxes(b)))
             }
-            _ => err!(Domain),
+            _ => err!(Domain, "'!' invalid type of list, expected [`X]."),
         };
     }
 
@@ -647,7 +647,7 @@ pub(super) fn binom(a: Type, b: Type, o: &Opts) -> Status<Type> {
         (Boxes(a), Boxes(b)) => {
             let mut map = crate::types::map::Map::new();
             if a.len() != b.len() {
-                return err!(Domain);
+                return err!(Domain, "'!' keys and values must match in length.");
             }
             for (a, b) in a.list().iter().zip(b.list()) {
                 let key = a.unbox().to_string();
@@ -866,7 +866,7 @@ macro_rules! calc_shape {
             }
             i.map_or(Ok(()), |i| {
                 if $b.len() % prod != 0 {
-                    err!(Rank, "(sh $) cannot be inferred")
+                    err!(Rank, "'$' shape cannot be inferred")
                 } else {
                     rank[i] = $b.len() / prod;
                     Ok(())
@@ -1021,7 +1021,7 @@ pub(super) fn dedup(a: List, o: &Opts) -> Status<List> {
 // questiond | ? | 99, 1 | Group
 pub(super) fn group(a: List, b: List, o: &Opts) -> Status<List> {
     if b.is_empty() {
-        return err!(Domain);
+        return err!(Domain, "'?' was provided empty group indices.");
     }
     if a.is_empty() {
         return Ok(a);
@@ -1036,7 +1036,7 @@ pub(super) fn group(a: List, b: List, o: &Opts) -> Status<List> {
     let r = b.rank()[0];
     for b in b.ranked(1)? {
         if rank[ldims] != b.len() {
-            return err!(Domain);
+            return err!(Domain, "'A ? B': #B must match #A.");
         }
         let mut map: HashMap<i64, Vec<List>> = HashMap::new();
         let bucket = iter_ints!(b, |it| it.collect::<Vec<i64>>());
@@ -1105,7 +1105,7 @@ pub(super) fn transpose_keys(a: Type, o: &Opts) -> Status<Type> {
     let dims = a.dims();
     let leading = usize::min(dims, o.rm as usize);
     if leading < 1 {
-        return err!(Domain);
+        return err!(Domain, "'=' cannot operate on scalar rank.");
     }
 
     let rank = a.rank().to_vec();
@@ -1206,16 +1206,17 @@ pub(super) fn index(a: List, b: List, o: &Opts) -> Status<List> {
     apply_loosed(&o.a, a, b, o.rd, |a, index| {
         if a.is_empty() {
             cold_path();
-            return err!(Domain);
+            return err!(Domain, "'~' cannot index into empty instant.");
         } else if !index.is_scalar() {
             cold_path();
-            return err!(Domain);
+            return err!(Domain, "'~' indices must be scalars.");
         }
 
         if index.get_type() != b'X' {
             let i = iter_ints!(index, |it| it.next().unwrap()) - io;
             if i < 0 {
-                return err!(Domain);
+                cold_path();
+                return err!(Domain, "'~' index out of bounds (low).");
             }
             let i = i as usize;
             let rank: SmallVec<[usize; 4]> = if a.dims() < 2 {
@@ -1225,19 +1226,31 @@ pub(super) fn index(a: List, b: List, o: &Opts) -> Status<List> {
             };
             let r: usize = rank.iter().product();
             if i >= unsafe { *a.rank().last().unwrap_unchecked() } {
-                return err!(Domain);
+                cold_path();
+                return err!(Domain, "'~' index out of bounds (high).");
             }
             let values = a.sliced(i * r, i * r + r, &rank);
             Ok(values)
         } else {
             let list = unsafe { index.listx_unchecked()[0].unbox() }.as_list()?;
             let index = iter_ints!(list, |it| {
-                it.map(|n| if n - io < 0 { err!(Domain) } else { Ok((n - io) as usize) })
-                    .collect::<Status<Vec<usize>>>()
+                it.map(|n| {
+                    if n - io < 0 {
+                        cold_path();
+                        err!(Domain, "'~' index out of bounds (low).")
+                    } else {
+                        Ok((n - io) as usize)
+                    }
+                })
+                .collect::<Status<Vec<usize>>>()
             })?;
 
             if a.dims() < index.len() {
-                return err!(Domain);
+                cold_path();
+                return err!(
+                    Domain,
+                    format!("'~' attempt to index {} dim. from {} dims.", index.len(), a.dims())
+                );
             }
             let rank = a.rank();
 
@@ -1270,7 +1283,10 @@ pub(crate) fn id(a: List, o: &Opts) -> Status<List> {
     if o.rm == 0 {
         let v = iter_ints!(a, |it| it
             .map(|v| match v {
-                i64::MIN..0 => err!(Domain),
+                i64::MIN..0 => {
+                    cold_path();
+                    err!(Domain, "'~:' takes positive values.")
+                }
                 0 => Ok(Booleans(Array::<bool>::empty())),
                 1 => Ok(Array::scalar(true)),
                 v => {
@@ -1295,7 +1311,7 @@ pub(crate) fn id(a: List, o: &Opts) -> Status<List> {
             let rank = iter_ints!(run, |it| it
                 .map(|n| {
                     let n = n.to_num()?;
-                    if n < 0 { err!(Domain) } else { Ok(n as usize) }
+                    if n < 0 { err!(Domain, "'~:' takes positive values.") } else { Ok(n as usize) }
                 })
                 .collect::<Status<SmallVec<[usize; 2]>>>())?;
             let size = rank.iter().product();
@@ -1321,7 +1337,7 @@ pub(crate) fn find(a: List, b: List, o: &Opts) -> Status<List> {
         return Ok(b);
     } else if a.is_empty() {
         cold_path();
-        return err!(Domain);
+        return err!(Value, "'~:' element not found, empty list.");
     }
 
     let s = o.s.borrow();
@@ -1331,12 +1347,12 @@ pub(crate) fn find(a: List, b: List, o: &Opts) -> Status<List> {
         let s = if b.is_scalar() { 0 } else { b.dims() };
         if a.dims() < b.dims() || &a.rank()[..s] != &b.rank()[..s] {
             cold_path();
-            return err!(Domain);
+            return err!(Domain, "'~:' element not found, invalid shape.");
         }
 
         let (inner, outer) = a.rank().split_at(s);
         let Some(mut c) = a.ranked(s)?.into_iter().position(|c| c == b) else {
-            return err!(Domain);
+            return err!(Value, "'~:' element not found.");
         };
 
         let idx = build_rc(outer.len(), |v: &mut EcoView<i64>| {
@@ -1482,7 +1498,7 @@ pub(crate) fn mold(a: List, _: &Opts) -> Status<List> {
     }
 
     if lists.iter().any(|v| !v.is_empty() && v.get_type() == b'X') {
-        return err!(ValueS, "No fill character exists for boxes");
+        return err!(Value, "No fill character exists for boxes");
     }
 
     treat_as!(
@@ -1587,7 +1603,7 @@ pub(crate) fn replicate(a: List, b: List, o: &Opts) -> Status<List> {
 
     apply_loosed(&o.a, a, b, o.rd, |a, b| {
         let mut counts = iter_ints!(b, |it| it
-            .map(|n| if n >= 0 { Ok(n) } else { err!(Domain) })
+            .map(|n| if n >= 0 { Ok(n) } else { err!(Domain, "'#' takes positive counts.") })
             .collect::<Status<Vec<i64>>>())?;
         let size: usize = a.rank()[0..a.dims() - 1].iter().chain(&[1]).product();
 
@@ -1595,7 +1611,7 @@ pub(crate) fn replicate(a: List, b: List, o: &Opts) -> Status<List> {
         if counts.len() != iters {
             if iters % counts.len() != 0 {
                 cold_path();
-                return err!(Domain);
+                return err!(Domain, "'#' cannot match rank of left and right.");
             } else {
                 let mut i = 0;
                 counts.reserve(iters - counts.len());
@@ -1644,7 +1660,7 @@ pub(crate) fn encbin(a: List, _: &Opts) -> Status<List> {
                 u8::BITS - a.listc_unchecked().iter().fold(0u8, |a, &x| a | x as u8).leading_zeros()
             }
             b'B' => 1,
-            b'X' => return err!(Domain),
+            b'X' => return err!(Box),
             _ => unreachable!(),
         }
     };
@@ -1750,7 +1766,7 @@ pub(crate) fn decbin(a: List, o: &Opts) -> Status<List> {
                 Ok(())
             })?
         },
-        b'X' => return err!(Domain),
+        b'X' => return err!(Box),
         _ => unreachable!(),
     };
 
@@ -1861,11 +1877,11 @@ pub(crate) fn inc(a: List, o: &Opts) -> Status<List> {
 // leftcurlyd | { | 1, 99 | Take
 pub(crate) fn take(a: List, b: List, o: &Opts) -> Status<List> {
     if o.rd[0] as usize > 1 {
-        return err!(Domain);
+        return err!(Domain, "'{{' left rank cannot be above 1");
     }
     maybe_apply!(o.rd[0] as usize >= a.dims() && o.rd[1] as usize >= b.dims(), &o.a, a, b, o.rd, {
         let indices = iter_ints!(a, |it| it
-            .map(|n| if n >= 0 { Ok(n as usize) } else { err!(Domain) })
+            .map(|n| if n >= 0 { Ok(n as usize) } else { err!(Domain, "'{{' indices must be >0.") })
             .collect::<Status<Vec<usize>>>())?;
         let rank = b.rank();
 
@@ -1954,7 +1970,7 @@ pub(crate) fn dec(a: List, o: &Opts) -> Status<List> {
             Array::alloc_iter(b.rank(), b.list().into_iter().map(|b| b.to_num().unwrap() + 1))
         },
         String(mut s) => {
-            for_0!(s; [v] = if *v == 0 { return err!(NaN) } else { *v - 1 });
+            for_0!(s; [v] = if *v == 0 { return err!(NaN, "'}}' on [`C] 0.") } else { *v - 1 });
             Ok(String(s))
         }
         Boxes(b) => err!(Box),
@@ -1979,7 +1995,7 @@ pub(crate) fn drop(a: List, b: List, o: &Opts) -> Status<List> {
 
     if nums.len() > usize::max(dims, 1) {
         cold_path();
-        return err!(Domain);
+        return err!(Domain, format!("'}}' cannot drop more than {} axes.", usize::max(dims, 1)));
     }
 
     let mut dropped: SmallVec<[i64; 3]> = smallvec![0i64; dims];

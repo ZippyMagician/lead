@@ -19,7 +19,7 @@ use smallvec::{SmallVec, smallvec};
 pub unsafe fn scalar_xor(a: List, b: List) -> Status<List> {
     let mut a = unsafe { a.arrayb_unchecked() };
     let mut b = unsafe { b.arrayb_unchecked() };
-    scalar_op!("[`B] +:", a, b,
+    scalar_op!("[`B] '+:'", a, b,
         [l, r] = { *l ^ *r }; { *r ^ l }; { *l ^ r };
     )
     .map(List::Booleans)
@@ -30,7 +30,7 @@ pub unsafe fn scalar_xor(a: List, b: List) -> Status<List> {
 pub unsafe fn scalar_and(a: List, b: List) -> Status<List> {
     let mut a = unsafe { a.arrayb_unchecked() };
     let mut b = unsafe { b.arrayb_unchecked() };
-    scalar_op!("[`B] *", a, b,
+    scalar_op!("[`B] '*'", a, b,
         [l, r] = { *l && *r }; { *r && l }; { *l && r };
     )
     .map(List::Booleans)
@@ -41,7 +41,7 @@ pub unsafe fn scalar_and(a: List, b: List) -> Status<List> {
 pub unsafe fn scalar_or(a: List, b: List) -> Status<List> {
     let mut a = unsafe { a.arrayb_unchecked() };
     let mut b = unsafe { b.arrayb_unchecked() };
-    scalar_op!("[`B] |", a, b,
+    scalar_op!("[`B] '|'", a, b,
         [l, r] = { *l || *r }; { *r || l }; { *l || r };
     )
     .map(List::Booleans)
@@ -274,7 +274,7 @@ pub fn reduce_groups(f: &Function, a: Type, b: Type, o: &Opts) -> Status<Type> {
         }
         if !a.is_scalar() {
             std::hint::cold_path();
-            return err!(Domain);
+            return err!(Domain, "'/' left arg. must be a scalar.");
         }
 
         let window = iter_ints!(a, |it| it.next().unwrap());
@@ -306,7 +306,7 @@ pub fn reduce_groups(f: &Function, a: Type, b: Type, o: &Opts) -> Status<Type> {
 pub(crate) fn scan(f: &Function, a: Type, o: &Opts) -> Status<Type> {
     if !a.is_list() {
         std::hint::cold_path();
-        return err!(Domain);
+        return err!(Domain, "'\\' can only scan across lists.");
     } else if a.is_empty() || a.is_scalar() {
         std::hint::cold_path();
         return Ok(a);
@@ -368,7 +368,7 @@ pub(crate) fn scan(f: &Function, a: Type, o: &Opts) -> Status<Type> {
 pub(crate) fn table(f: &Function, a: Type, b: Type, o: &Opts) -> Status<Type> {
     if !b.is_list() || !a.is_list() {
         std::hint::cold_path();
-        return err!(Domain);
+        return err!(Domain, "'\\' can only table lists.");
     }
 
     let a = unsafe { a.to_list_unchecked() };
@@ -483,7 +483,7 @@ pub fn each_atom_monad(f: &Function, a: Type, o: &Opts) -> Status<Type> {
     }
 
     let Ok(a) = a.to_list() else {
-        return err!(Domain);
+        return err!(Domain, "'\":' can only apply to lists or maps.");
     };
 
     if a.get_type() == b'X' {
@@ -510,11 +510,8 @@ pub fn each_atom_monad(f: &Function, a: Type, o: &Opts) -> Status<Type> {
 
 #[inline(always)]
 pub fn each_atom_dyad(f: &Function, a: Type, b: Type, o: &Opts) -> Status<Type> {
-    let Ok(a) = a.to_list() else {
-        return err!(Domain);
-    };
-    let Ok(b) = b.to_list() else {
-        return err!(Domain);
+    let (Ok(a), Ok(b)) = (a.to_list(), b.to_list()) else {
+        return err!(Domain, "'\":' dyadic only iterates lists.");
     };
 
     // SAFETY: Types are checked when necessary

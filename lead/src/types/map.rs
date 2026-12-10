@@ -6,7 +6,7 @@ use super::scalar::{self, Boxed};
 use crate::function::Function;
 use crate::scope::{Scope, mstat};
 use crate::utils;
-use crate::utils::error::Status;
+use crate::utils::error::{Status, err};
 
 use rustc_hash::FxHashMap;
 use typed_arena::Arena;
@@ -51,30 +51,30 @@ impl Map {
     }
 
     #[inline]
-    pub fn get(&self, key: &str) -> Option<&Type> {
-        self.internal.get(key)
+    pub fn get(&self, key: &str) -> Status<&Type> {
+        self.internal.get(key).ok_or_else(|| err!(Scope, "Key {key:?} not present in map."; ?))
     }
 
     #[inline]
-    pub fn get_mut(&mut self, key: &str) -> Option<&mut Type> {
-        self.internal.get_mut(key)
+    pub fn get_mut(&mut self, key: &str) -> Status<&mut Type> {
+        self.internal.get_mut(key).ok_or_else(|| err!(Scope, "Key {key:?} not present in map."; ?))
     }
 
     #[inline]
-    pub fn get_into(&self, key: &str, rest: &[&str]) -> Option<&Type> {
+    pub fn get_into(&self, key: &str, rest: &[&str]) -> Status<&Type> {
         if rest.is_empty() {
             self.get(key)
         } else {
-            self.get(key).map(|m| m.as_map().ok()?.get_into(&rest[0], &rest[1..]))?
+            self.get(key).map(|m| m.as_map()?.get_into(&rest[0], &rest[1..]))?
         }
     }
 
     #[inline]
-    pub fn get_into_mut(&mut self, key: &str, rest: &[&str]) -> Option<&mut Type> {
+    pub fn get_into_mut(&mut self, key: &str, rest: &[&str]) -> Status<&mut Type> {
         if rest.is_empty() {
             self.get_mut(key)
         } else {
-            self.get_mut(key).map(|m| m.as_map_mut().ok()?.get_into_mut(&rest[0], &rest[1..]))?
+            self.get_mut(key).map(|m| m.as_map_mut()?.get_into_mut(&rest[0], &rest[1..]))?
         }
     }
 

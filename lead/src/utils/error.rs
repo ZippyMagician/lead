@@ -6,22 +6,25 @@ use std::num::{ParseFloatError, ParseIntError};
 
 #[derive(Clone, Debug)]
 pub enum Error {
-    NaN,
+    NaN(Cow<'static, str>),
     MemoryFault(Cow<'static, str>),
     Syntax(Cow<'static, str>),
-    Domain,
+    Domain(Cow<'static, str>),
     Rank(Cow<'static, str>),
-    Argument,
-    Scope,
+    Argument(Cow<'static, str>),
+    Scope(Cow<'static, str>),
     Box,
-    Value,
-    ValueS(Cow<'static, str>),
+    Value(Cow<'static, str>),
     Internal(Cow<'static, str>),
     // TODO: whatever else I need
 }
 
 #[macro_export]
 macro_rules! err {
+    ($type:ident, $msg:expr; ?) => {
+        $crate::utils::error::Error::$type($msg.into())
+    };
+
     ($type:ident, $msg:expr) => {
         Err($crate::utils::error::Error::$type($msg.into()))
     };
@@ -49,14 +52,13 @@ impl Display for Error {
 
         match self {
             MemoryFault(s) => write!(f, "MEMORY [-1]: {s}"),
-            NaN => write!(f, "NUMERIC [0]"),
+            NaN(s) => write!(f, "NUMERIC [0]: {s}"),
             Syntax(s) => write!(f, "SYNTAX [1]: {s}"),
-            Domain => write!(f, "DOMAIN [2]"),
+            Domain(s) => write!(f, "DOMAIN [2]: {s}"),
             Box => write!(f, "BOX [3]"),
-            Value => write!(f, "VALUE [4]"),
-            ValueS(s) => write!(f, "VALUE [4]: {s}"),
-            Argument => write!(f, "ARG [5]"),
-            Scope => write!(f, "SCOPE [6]"),
+            Value(s) => write!(f, "VALUE [4]: {s}"),
+            Argument(s) => write!(f, "ARG [5]: {s}"),
+            Scope(s) => write!(f, "SCOPE [6]: {s}"),
             Rank(s) => write!(f, "RANK [7]: {s}"),
             Internal(s) => write!(f, "INTERNAL [-1]: {s}"),
         }
@@ -73,28 +75,28 @@ impl error::Error for Error {}
 impl From<ParseIntError> for Error {
     #[inline(always)]
     fn from(_: ParseIntError) -> Self {
-        Self::NaN
+        Self::NaN(Cow::Borrowed("Invalid integer."))
     }
 }
 
 impl From<ParseFloatError> for Error {
     #[inline(always)]
     fn from(_: ParseFloatError) -> Self {
-        Self::NaN
+        Self::NaN(Cow::Borrowed("Invalid float."))
     }
 }
 
 impl From<io::Error> for Error {
     #[inline(always)]
     fn from(value: io::Error) -> Self {
-        Error::Internal(value.to_string().into())
+        Error::Internal(Cow::Owned(value.to_string().into()))
     }
 }
 
 impl From<std::str::Utf8Error> for Error {
     #[inline(always)]
     fn from(value: std::str::Utf8Error) -> Self {
-        Error::ValueS(value.to_string().into())
+        Error::Value(Cow::Owned(value.to_string()))
     }
 }
 
@@ -102,8 +104,8 @@ use std::num::TryFromIntError;
 impl From<TryFromIntError> for Error {
     #[inline(always)]
     fn from(_: TryFromIntError) -> Self {
-        Error::ValueS("Invalid integer coersion".into())
-   }
+        Error::Value(Cow::Borrowed("Invalid integer coersion"))
+    }
 }
 
 impl<T> From<Error> for Status<T>
