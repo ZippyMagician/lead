@@ -357,11 +357,11 @@ pub(crate) fn repeat_until(l: Type, r: Type) -> Status<Function> {
                 }
                 let mut p = f.dyadic_call(o.a, o.s, a, b.clone())?;
                 loop {
-                    p = f.dyadic_call(o.a, o.s, p, b.clone())?;
                     let list = cond.monadic_call(o.a, o.s, p.clone())?.to_list()?;
                     if list.is_truthy() {
                         break;
                     }
+                    p = f.dyadic_call(o.a, o.s, p, b.clone())?;
                 }
                 Ok(p)
             } else {

@@ -1218,12 +1218,12 @@ pub(super) fn index(a: List, b: List, o: &Opts) -> Status<List> {
                 return err!(Domain);
             }
             let i = i as usize;
-            let rank: SmallVec<[usize; 4]> = if a.dims() == 0 {
+            let rank: SmallVec<[usize; 4]> = if a.dims() < 2 {
                 smallvec![1]
             } else {
                 a.rank().iter().copied().take(a.dims() - 1).collect()
             };
-            let r: usize = rank.iter().copied().product();
+            let r: usize = rank.iter().product();
             if i >= unsafe { *a.rank().last().unwrap_unchecked() } {
                 return err!(Domain);
             }
