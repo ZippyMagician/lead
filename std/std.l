@@ -11,4 +11,4 @@ rd:{{((`X=[?]x):v/":x	,x),(`X=[?]y):v/":y),y}}
 -- Convert boolean list into coordinates
 mkC1:~&##]
 -- Convert boolean matrix into list of coordinates
-mkC2:]#&:,`&:,:2_$,\@~/&$
+mkC2:(,=)#`&:,:2_$,\@~/&$
