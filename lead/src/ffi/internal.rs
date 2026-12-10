@@ -35,7 +35,7 @@ pub(crate) fn load_library(lib: &Path) -> Status {
 pub(crate) fn link_symbol(name: &str) -> Status<CodePtr> {
     let lock =
         CTX_LIBS.read().ok().ok_or(Error::Internal("Failed to acquire shared libraries".into()))?;
-    let mut res = Err(Error::Scope);
+    let mut res = err!(Scope, format!("Could not find symbol {name:?} in external libraries."));
     'inner: for lib in lock.iter() {
         unsafe {
             if let Ok(sym) = lib.get::<unsafe extern "C" fn()>(name.as_bytes()) {
@@ -101,7 +101,7 @@ pub(crate) fn call_symbol(
     };
 
     let Some((return_type, args)) = vars.split_first() else {
-        return err!(Domain);
+        return err!(Domain, "'[]foreign' missing return type.");
     };
 
     let cif = Cif::new(args.iter().map(ExternTypes::get_type), return_type.get_type());
@@ -122,7 +122,7 @@ fn unraw(ret: &ExternTypes, repr: &[u8]) -> Status<OwnedArg> {
     use ExternTypes::*;
     macro_rules! value {
         ($c_ty:ty $(, $into:ty)?) => {
-            <$c_ty>::from_ne_bytes(repr.try_into().map_err(|_| Error::ValueS("repr slice is the same size as the type".into()))?) $(as $into)?
+            <$c_ty>::from_ne_bytes(repr.try_into().map_err(|_| err!(Value, "repr slice is the same size as the type"; ?))?) $(as $into)?
         };
     }
     Ok(match ret {

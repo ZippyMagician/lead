@@ -70,7 +70,7 @@ macro_rules! scalar_as {
                 List::Doubles(a) => a.as_scalar()?.$method(),
                 List::Booleans(a) => a.as_scalar()?.$method(),
                 List::String(a) => a.as_scalar()?.$method(),
-                List::Boxes(_) => err!(ValueS, "expected a scalar, got a box"),
+                List::Boxes(_) => err!(Box),
             }
         }
     };
@@ -208,7 +208,7 @@ impl ExternTypes {
     /// Takes Boxed list
     pub(crate) fn parse_types(types: &[ExternTypes], boxes: &[Boxed]) -> Status<Vec<OwnedArg>> {
         if boxes.len() != types.len() {
-            return err!(Domain);
+            return err!(Domain, "expected external types and provided boxed types do not match.");
         }
 
         types
@@ -331,7 +331,7 @@ impl Window {
                     let t: &LeadType = b.unbox();
                     let r: &ReprType = std::mem::transmute(t);
                     if r.tag != 1 {
-                        return err!(Domain);
+                        return err!(Domain, "'[]link' function can only be passed lists.");
                     }
                     let l = &r.t.l;
 
