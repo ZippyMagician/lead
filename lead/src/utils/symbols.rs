@@ -468,8 +468,12 @@ pub(crate) fn build_rc<T: Scalar>(
     let ptr = mutate.as_mut_ptr().cast();
     let mut view = EcoView { ptr, i: 0 };
     f(&mut view)?;
-    assert!(view.i == capacity, "Interpreter bug.");
-    Ok(unsafe { eco.assume_init() })
+    if view.i != capacity {
+        std::hint::cold_path();
+        crate::err!(Internal, "[crate::utils::symbols::build_rc] interpreter bug.")
+    } else {
+        Ok(unsafe { eco.assume_init() })
+    }
 }
 
 impl<T: Scalar> EcoView<T> {

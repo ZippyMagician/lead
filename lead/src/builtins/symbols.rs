@@ -1094,7 +1094,7 @@ macro_rules! equalm_return {
 // equalm | = | 2 / 99 | Transpose / Keys
 pub(super) fn transpose_keys(a: Type, o: &Opts) -> Status<Type> {
     if a.is_empty() {
-        return Ok(List::empty().into());
+        return Ok(a);
     }
 
     if let Ok(a) = a.as_map() {
@@ -1122,12 +1122,10 @@ pub(super) fn transpose_keys(a: Type, o: &Opts) -> Status<Type> {
                 .collect::<Status<Vec<List>>>()?,
         )
         .map(Type::from);
-    } else if leading == 0 {
-        return Ok(a.into());
     }
 
     apply_loosem(&o.a, a, leading as u8, |a| {
-        assert!(a.dims() >= 2, "Interpreter bug.");
+        debug_assert!(a.dims() >= 2, "'=' monad lost some checks.");
         let leading = a.dims();
         let mut rank = SmallVec::from(a.rank());
         rank.swap(leading - 2, leading - 1);
