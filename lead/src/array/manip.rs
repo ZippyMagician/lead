@@ -154,7 +154,7 @@ pub(crate) fn concat<T: Scalar>(a: Array<T>, b: Array<T>, o: &Opts) -> Status<Ar
     Ok(Array::new(v, rk.len(), rk))
 }
 
-#[inline(always)]
+#[inline(never)]
 pub(crate) fn table<T: Scalar>(a: Array<T>, b: Array<T>) -> Status<Array<T>> {
     if a.rank() == b.rank() {
         let v = build_rc(a.len() + b.len(), |v| {

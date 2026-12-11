@@ -604,17 +604,20 @@ pub(super) fn rot(a: List, b: List, o: &Opts) -> Status<List> {
     })
 }
 
-// TODO: Continue cleaning up from here
 // exclamationm | ! | 0 | Factorial
 pub(super) fn factorial(a: List, o: &Opts) -> Status<List> {
     match a {
         Integers(mut i) => {
-            for_0!(i; [n] = if *n < 0 { return err!(NaN, "'!' on negative number."); } else if *n == 0 { 1 } else { (1..*n).product() });
+            for_0!(i; [n] = if *n < 0 {
+                return err!(NaN, "'!' on negative number.");
+            } else if *n == 0 { 1 } else { (1..=*n).product() });
             Ok(Integers(i))
         }
         Doubles(d) => {
             let mut i = d.cast_i64().unwrap();
-            for_0!(i; [n] = if *n < 0 { return err!(NaN, "'!' on negative number."); } else if *n == 0 { 1 } else { (1..*n).product() });
+            for_0!(i; [n] = if *n < 0 {
+                return err!(NaN, "'!' on negative number.");
+            } else if *n == 0 { 1 } else { (1..=*n).product() });
             Ok(Integers(i))
         }
         a => {
@@ -628,7 +631,7 @@ pub(super) fn factorial(a: List, o: &Opts) -> Status<List> {
                         } else if n == 0 {
                             Ok(1)
                         } else {
-                            Ok((1..n).product())
+                            Ok((1..=n).product())
                         }
                     }),
                 )
@@ -669,10 +672,7 @@ pub(super) fn binom(a: Type, b: Type, o: &Opts) -> Status<Type> {
         };
     }
 
-    let a = a.to_list()?;
-    let b = b.to_list()?;
-
-    match (a, b) {
+    match (a.to_list()?, b.to_list()?) {
         // Map
         (Boxes(a), Boxes(b)) => {
             let mut map = crate::types::map::Map::new();
@@ -753,7 +753,8 @@ pub(super) fn floor(a: List, _: &Opts) -> Status<List> {
 
 // leftarrowdotd | -. | 0, 0 | Min
 pub(super) fn min(a: List, b: List, o: &Opts) -> Status<List> {
-    if utils::unlikely(o.rd != [0, 0]) {
+    if o.rd != [0, 0] {
+        cold_path();
         return maybe_apply!([within] o, a, b, Ok(std::cmp::min(a, b)));
     }
 
@@ -831,7 +832,8 @@ pub(super) fn ceil(a: List, _: &Opts) -> Status<List> {
 
 // rightarrowdotd | >. | 0, 0 | Max
 pub(super) fn max(a: List, b: List, o: &Opts) -> Status<List> {
-    if utils::unlikely(o.rd != [0, 0]) {
+    if o.rd != [0, 0] {
+        cold_path();
         return maybe_apply!([within] o, a, b, Ok(std::cmp::max(a, b)));
     }
 
@@ -841,11 +843,9 @@ pub(super) fn max(a: List, b: List, o: &Opts) -> Status<List> {
 // caretm | ^ | 0 | Exponential
 pub(super) fn exp(a: List, o: &Opts) -> Status<List> {
     match a {
-        Integers(l) => {
-            let mut l = l.cast_f64().unwrap();
-            for_0!(l; [v] = v.exp());
-            Ok(Doubles(l))
-        }
+        Integers(l) => unsafe {
+            Array::alloc_iter(l.rank(), l.list().into_iter().map(|&b| b.to_float().unwrap().exp()))
+        },
         Doubles(mut l) => {
             for_0!(l; [v] = v.exp());
             Ok(Doubles(l))
@@ -865,14 +865,27 @@ pub(super) fn exp(a: List, o: &Opts) -> Status<List> {
 
 // caretd | ^ | 0, 0 | Pow
 pub(super) fn pow(a: List, b: List, o: &Opts) -> Status<List> {
-    maybe_apply!([scalar] o, a, b, pow::generic_op(b, a))
+    if a.is_empty() {
+        cold_path();
+        Ok(b)
+    } else if b.is_empty() {
+        cold_path();
+        Ok(a)
+    } else {
+        maybe_apply!([scalar] o, a, b, pow::generic_op(b, a))
+    }
 }
 
 // dollarm | $ | 99 | Shape
 pub(crate) fn shape(a: List, o: &Opts) -> Status<List> {
-    maybe_apply!(o.rm as usize >= a.dims(), &o.a, a, o.rm, unsafe {
-        Array::alloc_iter(&[a.dims()], a.rank().iter().map(|n| *n as i64))
-    })
+    if a.is_empty() {
+        cold_path();
+        Ok(Array::scalar(0_i64))
+    } else {
+        maybe_apply!(o.rm as usize >= a.dims(), &o.a, a, o.rm, unsafe {
+            Array::alloc_iter(&[a.dims()], a.rank().iter().map(|n| *n as i64))
+        })
+    }
 }
 
 // For dyadic '$'
@@ -949,8 +962,10 @@ pub(super) fn left(a: Type, b: Type, o: &Opts) -> Status<Type> {
     if o.rd == [99, 99] || !a.is_list() && !b.is_list() {
         Ok(a)
     } else if !b.is_list() {
+        cold_path();
         Ok(a)
     } else if !a.is_list() {
+        cold_path();
         let b = b.to_list()?;
         let boxed = scalar::boxed_t(&o.a, a)?;
         maybe_apply!(o.rd[1] as usize >= b.dims(), &o.a, b, o.rd[1], Ok(Array::scalar(boxed)))
@@ -958,15 +973,7 @@ pub(super) fn left(a: Type, b: Type, o: &Opts) -> Status<Type> {
     } else {
         let a = a.to_list()?;
         let b = b.to_list()?;
-        maybe_apply!(
-            o.rd[0] as usize >= a.dims() && o.rd[1] as usize >= b.dims(),
-            &o.a,
-            a,
-            b,
-            o.rd,
-            Ok(a)
-        )
-        .map(Type::List)
+        maybe_apply!([within] o, a, b, Ok(a)).map(Type::List)
     }
 }
 
@@ -976,24 +983,18 @@ pub(super) fn right(a: Type, b: Type, o: &Opts) -> Status<Type> {
     if o.rd == [99, 99] || !a.is_list() && !b.is_list() {
         Ok(b)
     } else if !b.is_list() {
+        cold_path();
         let a = a.to_list()?;
         let boxed = scalar::boxed_t(&o.a, b)?;
         maybe_apply!(o.rd[0] as usize >= a.dims(), &o.a, a, o.rd[0], Ok(Array::scalar(boxed)))
             .map(Type::List)
     } else if !a.is_list() {
+        cold_path();
         Ok(b)
     } else {
         let a = a.to_list()?;
         let b = b.to_list()?;
-        maybe_apply!(
-            o.rd[0] as usize >= a.dims() && o.rd[1] as usize >= b.dims(),
-            &o.a,
-            a,
-            b,
-            o.rd,
-            Ok(b)
-        )
-        .map(Type::List)
+        maybe_apply!([within] o, a, b, Ok(b)).map(Type::List)
     }
 }
 
@@ -1002,18 +1003,7 @@ pub(super) fn dedup(a: List, o: &Opts) -> Status<List> {
     if o.rm == 0 || a.dims() == 1 {
         with_list!(a, |a| {
             let mut m = HashSet::new();
-            let it = a
-                .list()
-                .iter()
-                .copied()
-                .filter(|s| {
-                    if m.contains(s) {
-                        return false;
-                    }
-                    m.insert(*s);
-                    true
-                })
-                .collect::<Rc<[_]>>();
+            let it = a.list().iter().copied().filter(|s| m.insert(*s)).collect::<Rc<_>>();
             Ok(List::from(Array::new(it, 1, smallvec![m.len()])))
         })
     } else {
@@ -1228,19 +1218,18 @@ pub(super) fn range(a: List, o: &Opts) -> Status<List> {
 
 // tilded | ~ | 99, 0 | Index
 pub(super) fn index(a: List, b: List, o: &Opts) -> Status<List> {
+    if a.is_empty() {
+        cold_path();
+        return err!(Domain, "'~' cannot index into empty instant.");
+    } else if o.rd[1] != 0 {
+        cold_path();
+        return err!(Domain, "'~' indices must be scalars.");
+    }
     let s = o.s.borrow();
     let io = s.internals.borrow().get_internal_io();
 
-    apply_loosed(&o.a, a, b, o.rd, |a, index| {
-        if a.is_empty() {
-            cold_path();
-            return err!(Domain, "'~' cannot index into empty instant.");
-        } else if !index.is_scalar() {
-            cold_path();
-            return err!(Domain, "'~' indices must be scalars.");
-        }
-
-        if index.get_type() != b'X' {
+    if b.get_type() != b'X' {
+        apply_loosed(&o.a, a, b, o.rd, |a, index| {
             let i = iter_ints!(index, |it| it.next().unwrap()) - io;
             if i < 0 {
                 cold_path();
@@ -1259,7 +1248,9 @@ pub(super) fn index(a: List, b: List, o: &Opts) -> Status<List> {
             }
             let values = a.sliced(i * r, i * r + r, &rank);
             Ok(values)
-        } else {
+        })
+    } else {
+        apply_loosed(&o.a, a, b, o.rd, |a, index| {
             let list = unsafe { index.listx_unchecked()[0].unbox() }.as_list()?;
             let index = iter_ints!(list, |it| {
                 it.map(|n| {
@@ -1297,8 +1288,8 @@ pub(super) fn index(a: List, b: List, o: &Opts) -> Status<List> {
                 let values = a.sliced(i, i + ct, &rank);
                 Ok(values)
             }
-        }
-    })
+        })
+    }
 }
 
 // tildecolonm | ~: | 0 | Id
@@ -1407,17 +1398,14 @@ pub(crate) fn ravel(a: Type, o: &Opts) -> Status<Type> {
     if a.is_empty() {
         cold_path();
         return Ok(a);
-    }
-    if let Ok(m) = a.as_map() {
+    } else if let Ok(m) = a.as_map() {
         cold_path();
         return m.values().map(Type::from);
+    } else if a.is_scalar() {
+        return Ok(a);
     }
 
     let a = unsafe { a.to_list_unchecked() };
-    if a.is_scalar() {
-        return Ok(a.into());
-    }
-
     let size = a.len();
     a.with_rank(&[size]).map(Type::List)
 }
@@ -1508,13 +1496,17 @@ pub(crate) fn mold(a: List, _: &Opts) -> Status<List> {
             .collect::<Status<Vec<&List>>>()?
     };
 
-    let mut rank: SmallVec<[usize; INLINE_SIZE]> = SmallVec::new();
     let tag = lists[0].get_type();
+    if tag == b'X' && lists.iter().any(|v| !v.is_empty()) {
+        cold_path();
+        return err!(Value, "No fill character exists for boxes");
+    }
+
+    let mut rank: SmallVec<[usize; INLINE_SIZE]> = SmallVec::new();
     for list in &lists {
-        // FIXME: Maybe make this error?
         if list.get_type() != tag {
             cold_path();
-            return Ok(a);
+            return err!(Value, "';' cannot mold lists of different types.");
         }
 
         for i in 0..list.dims() {
@@ -1523,10 +1515,6 @@ pub(crate) fn mold(a: List, _: &Opts) -> Status<List> {
             }
             rank[i] = usize::max(rank[i], list.rank()[i]);
         }
-    }
-
-    if tag == b'X' && lists.iter().any(|v| !v.is_empty()) {
-        return err!(Value, "No fill character exists for boxes");
     }
 
     treat_as!(
@@ -1603,6 +1591,7 @@ pub(crate) fn tally(a: Type, o: &Opts) -> Status<Type> {
     }
 
     if let Ok(m) = a.as_map() {
+        cold_path();
         return Ok(Array::scalar(m.internal.len() as i64).into());
     }
 

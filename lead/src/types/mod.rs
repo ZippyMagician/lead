@@ -43,7 +43,7 @@ impl Type {
 
     #[inline]
     pub fn is_scalar(&self) -> bool {
-        self.is_list() && self.as_list().unwrap().is_scalar()
+        self.is_list() && unsafe { self.as_list_unchecked() }.is_scalar()
     }
 
     #[inline]

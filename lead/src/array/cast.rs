@@ -56,7 +56,7 @@ where
         unsafe { std::mem::transmute(self) }
     }
 
-    #[inline(always)]
+    #[inline]
     pub fn box_elems(self, arena: &Arena) -> Status<Array<Boxed>> {
         match T::get_type() {
             #[cfg(target_pointer_width = "64")]
