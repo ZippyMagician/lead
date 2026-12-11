@@ -211,11 +211,11 @@ pub(super) fn sub(a: List, b: List, o: &Opts) -> Status<List> {
 // dashcolonm | -: | 0 | Halve
 pub(super) fn halve(a: List, _: &Opts) -> Status<List> {
     match a {
-        Integers(l) => {
-            let mut l = l.cast_f64().unwrap();
-            for_0!(l; [v] = *v / 2.);
-            Ok(Doubles(l))
-        }
+        Integers(l) => unsafe {
+            // NOTE: Should this preserve being an integer?
+            // casting then mutating is 2 passes vs. this, which is 1.
+            Array::alloc_iter(l.rank(), l.list().into_iter().map(|v| v.to_float().unwrap() / 2.))
+        },
         Doubles(mut l) => {
             for_0!(l; [v] = *v / 2.);
             Ok(Doubles(l))
@@ -243,6 +243,8 @@ pub(super) fn absdiff(a: List, b: List, o: &Opts) -> Status<List> {
         cold_path();
         Ok(a)
     } else {
+        // NOTE: Currently this is a bit inefficient, not to mention it
+        // does not work correctly for strings
         maybe_apply!([scalar] o, a, b, {
             let mut res = sub::generic_op(a, b)?;
             if let Ok(ints) = res.listi_mut() {
@@ -268,6 +270,7 @@ pub(super) fn signum(a: List, _: &Opts) -> Status<List> {
             Ok(Integers(l))
         }
         Doubles(mut l) => {
+            // NOTE: This would be better as a single pass. `cast_i64_with(|v| v.signum())`
             for_0!(l; [v] = v.signum());
             l.cast_i64().map(Integers)
         }
@@ -276,8 +279,8 @@ pub(super) fn signum(a: List, _: &Opts) -> Status<List> {
             Array::alloc_iter(
                 s.rank(),
                 s.list().into_iter().map(|c| match c {
-                    c if c.is_ascii_lowercase() => -1i64,
-                    c if c.is_ascii_uppercase() => 1i64,
+                    b'A'..=b'Z' => 1i64,
+                    b'a'..=b'z' => -1i64,
                     _ => 0i64,
                 }),
             )
@@ -334,7 +337,7 @@ pub(super) fn reciprocal(a: List, o: &Opts) -> Status<List> {
                         })
                         .take(count)
                         .collect();
-                    Ok(String(Array::<u8>::new(rc, rank.len(), rank)))
+                    Ok(String(Array::new(rc, rank.len(), rank)))
                 }
                 9..=64 => {
                     let mut rank: SmallVec<[usize; 2]> = b.rank().iter().skip(1).copied().collect();
@@ -370,7 +373,15 @@ pub(super) fn reciprocal(a: List, o: &Opts) -> Status<List> {
 
 // percentd | % | 0, 0 | Division
 pub(super) fn div(a: List, b: List, o: &Opts) -> Status<List> {
-    maybe_apply!([scalar] o, a, b, div::generic_op(a, b))
+    if a.is_empty() {
+        cold_path();
+        Ok(b)
+    } else if b.is_empty() {
+        cold_path();
+        Ok(a)
+    } else {
+        maybe_apply!([scalar] o, a, b, div::generic_op(a, b))
+    }
 }
 
 // percentcolonm | %: | 0 | Sqrt
@@ -397,10 +408,18 @@ pub(super) fn sqrt(a: List, o: &Opts) -> Status<List> {
 }
 
 // percentcolond | %: | 0, 0 | Nth root
-// TODO: Maybe change this?
 pub(super) fn nth_root(a: List, b: List, o: &Opts) -> Status<List> {
-    let recips = reciprocal(a, o)?;
-    maybe_apply!([scalar] o, recips, b, pow::generic_op(b, recips))
+    if a.is_empty() {
+        cold_path();
+        Ok(b)
+    } else if b.is_empty() {
+        cold_path();
+        Ok(a)
+    } else {
+        // TODO: Maybe change this? A bit inefficient
+        let recips = reciprocal(a, o)?;
+        maybe_apply!([scalar] o, recips, b, pow::generic_op(b, recips))
+    }
 }
 
 // pipem | | | 0 | Boolean NOT
@@ -420,10 +439,11 @@ pub(super) fn not(a: List, _: &Opts) -> Status<List> {
             for_0!(b; [v] = !*v);
             Ok(Booleans(b))
         }
-        #[allow(unnecessary_transmutes)]
-        String(s) => {
-            let mut b: Array<bool> = unsafe { std::mem::transmute(s) };
-            for_0!(b; [v] = unsafe { !std::mem::transmute::<bool, u8>(*v).to_bool().unwrap() });
+        String(mut s) => {
+            // `!(<u8 as Scalar>::to_bool)` is the same as the below `== 0`
+            for_0!(s; [v] = (*v == 0) as u8);
+            // SAFETY: above loop will copy if non-unique
+            let b: Array<bool> = unsafe { std::mem::transmute(s) };
             Ok(Booleans(b))
         }
         Boxes(b) => err!(Box),
@@ -508,35 +528,44 @@ pub(super) fn axes(a: List, b: List, o: &Opts) -> Status<List> {
 }
 
 // pipedotm | |. | 99 | Reverse
-pub(super) fn rev(a: List, o: &Opts) -> Status<List> {
-    maybe_apply!([within] o, a, {
-        if a.is_scalar() {
-            cold_path();
-            return Ok(a);
-        }
+pub(super) fn rev(mut a: List, o: &Opts) -> Status<List> {
+    if a.len() <= 1 || o.rm == 0 {
+        cold_path();
+        return Ok(a);
+    }
+
+    if o.rm as usize >= a.dims() {
         let dims = a.dims();
-        with_list!(a, |a| {
-            let mut a = a;
-            let (mut runs, r) = applym(&mut a, dims as u8 - 1);
-            let size: usize = r.iter().product();
-            while !runs.is_empty() {
-                let Some(left) = runs.pop_front() else {
-                    return err!(Internal, "interpreter error(?).");
-                };
-                if let Some(right) = runs.pop_back() {
+        let size: usize = a.len() / a.rank()[dims - 1];
+        with_list!(&mut a, |a| {
+            let mut runs = a.list_mut().chunks_exact_mut(size);
+            while let (Some(l), Some(r)) = (runs.next(), runs.next_back()) {
+                unsafe {
+                    // SAFETY: chunks_exact_mut returns non-overlapping mutable slices of size based
+                    // on provided rank, this is calculated from the returned `r`, ensuring the size
+                    // is correct.
+                    std::ptr::swap_nonoverlapping(l.as_mut_ptr(), r.as_mut_ptr(), size);
+                }
+            }
+        })
+    } else {
+        let rm = o.rm as usize;
+        let lsize = a.rank()[..rm].iter().product();
+        let tsize = lsize / a.rank()[rm - 1];
+        with_list!(&mut a, |a| {
+            for chunk in a.list_mut().chunks_exact_mut(lsize) {
+                let mut runs = chunk.chunks_exact_mut(tsize);
+                while let (Some(l), Some(r)) = (runs.next(), runs.next_back()) {
                     unsafe {
-                        let l = left.as_mut_ptr();
-                        let r = right.as_mut_ptr();
-                        // SAFETY: chunks_exact_mut returns non-overlapping mutable slices of size based
-                        // on provided rank, this is calculated from the returned `r`, ensuring the size
-                        // is correct.
-                        std::ptr::swap_nonoverlapping(l, r, size);
+                        // SAFETY: See above
+                        std::ptr::swap_nonoverlapping(l.as_mut_ptr(), r.as_mut_ptr(), tsize);
                     }
                 }
             }
-            Ok(List::from(a))
         })
-    })
+    }
+
+    Ok(a)
 }
 
 // pipedotd | |. | 0, 99 | Rotate
@@ -575,6 +604,7 @@ pub(super) fn rot(a: List, b: List, o: &Opts) -> Status<List> {
     })
 }
 
+// TODO: Continue cleaning up from here
 // exclamationm | ! | 0 | Factorial
 pub(super) fn factorial(a: List, o: &Opts) -> Status<List> {
     match a {
@@ -1495,7 +1525,7 @@ pub(crate) fn mold(a: List, _: &Opts) -> Status<List> {
         }
     }
 
-    if lists.iter().any(|v| !v.is_empty() && v.get_type() == b'X') {
+    if tag == b'X' && lists.iter().any(|v| !v.is_empty()) {
         return err!(Value, "No fill character exists for boxes");
     }
 
@@ -1736,6 +1766,7 @@ pub(crate) fn enc(a: List, b: List, o: &Opts) -> Status<List> {
     })
 }
 
+// NOTE: Assumes user provided valid binary
 // hashtagdotm | #. | 1 | Decode Binary
 pub(crate) fn decbin(a: List, o: &Opts) -> Status<List> {
     if a.is_empty() || o.rm == 0 {
@@ -1862,7 +1893,7 @@ pub(crate) fn inc(a: List, o: &Opts) -> Status<List> {
             Ok(Doubles(l))
         }
         Booleans(b) => unsafe {
-            Array::alloc_iter(b.rank(), b.list().into_iter().map(|b| b.to_num().unwrap() + 1))
+            Array::alloc_iter(b.rank(), b.list().into_iter().map(|&b| b as u8 as i64 + 1))
         },
         String(mut s) => {
             for_0!(s; [v] = *v + 1);
@@ -1965,10 +1996,15 @@ pub(crate) fn dec(a: List, o: &Opts) -> Status<List> {
             Ok(Doubles(l))
         }
         Booleans(b) => unsafe {
-            Array::alloc_iter(b.rank(), b.list().into_iter().map(|b| b.to_num().unwrap() + 1))
+            Array::alloc_iter(b.rank(), b.list().into_iter().map(|&b| b as u8 as i64 - 1))
         },
         String(mut s) => {
-            for_0!(s; [v] = if *v == 0 { return err!(NaN, "'}}' on [`C] 0.") } else { *v - 1 });
+            for_0!(s; [v] = if *v == 0 {
+                cold_path();
+                return err!(NaN, "'}}' on [`C] 0.");
+            } else {
+                *v - 1
+            });
             Ok(String(s))
         }
         Boxes(b) => err!(Box),

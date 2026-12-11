@@ -363,7 +363,7 @@ pub(crate) use scalar_map;
 pub(crate) use scalar_op;
 
 macro_rules! treat_as {
-    ($tag:ident, $v:ident = $body:expr, $rest:expr) => {
+    ($tag:expr, $v:pat = $body:expr, $rest:expr) => {
         match $tag {
             b'I' => {
                 let $v: Rc<[i64]> = $body;

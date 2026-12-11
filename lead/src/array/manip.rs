@@ -7,7 +7,7 @@ use crate::utils::symbols::*;
 
 use smallvec::{SmallVec, smallvec};
 
-#[inline(always)]
+#[inline(never)]
 pub(crate) fn concat<T: Scalar>(a: Array<T>, b: Array<T>, o: &Opts) -> Status<Array<T>> {
     if o.rd[0] == 1 && o.rd[1] == 1 {
         if a.dims() < 2 && b.dims() < 2 {
@@ -111,7 +111,9 @@ pub(crate) fn concat<T: Scalar>(a: Array<T>, b: Array<T>, o: &Opts) -> Status<Ar
     let hi = trailing_a.max(trailing_b);
 
     let sc = fa.len() <= 1 && fb.len() <= 1;
-    let ok = if sc {
+    let ok = if lo == 1 {
+        true // scalar can always be appended
+    } else if sc {
         lo == 0 && hi == 0 || lo != 0 && hi % lo == 0
     } else {
         // NOTE: Drop for trailing_a == trailing_b && fa == fb extra cond.
@@ -119,17 +121,17 @@ pub(crate) fn concat<T: Scalar>(a: Array<T>, b: Array<T>, o: &Opts) -> Status<Ar
         long.starts_with(short)
     };
     if !ok {
-        return err!(Rank, "',' dyadic.");
+        return err!(Rank, "',' dyadic, conflicting shape.");
     }
 
     if ad.abs_diff(bd) > 1 {
-        return err!(Rank, "',' dyadic.");
+        return err!(Rank, "',' dyadic, conflicting dims.");
     }
     let r = ad.max(bd).max(1);
     let at = |c: &[usize], i: usize| c.get(i).copied().unwrap_or(1);
 
     if (0..r - 1).any(|i| at(ca, i) != at(cb, i)) {
-        return err!(Rank, "',' dyadic.");
+        return err!(Rank, "',' dyadic, conflicting shape.");
     }
 
     let al = a.list();
