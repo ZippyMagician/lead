@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use crate::builtins::operators::Operator;
 use crate::function::{Callable, Function, Rank, function};
-use crate::parse::{Assignment, Node};
+use crate::parse::{AccessorHead, Assignment, Node};
 use crate::scope::Scope;
 use crate::types::Type;
 use crate::types::list::List;
@@ -153,7 +153,12 @@ impl Exec {
                 Accessor(head, body) => {
                     let sc = self.scope.clone();
                     let s = sc.borrow();
-                    let map = s.get(head)?.to_map()?;
+                    let map = match head {
+                        AccessorHead::Literal(head) => s.get(head)?.to_map()?,
+                        AccessorHead::Internal(head) => {
+                            s.internals.borrow().get(head).cloned()?.to_map()?
+                        }
+                    };
                     let f = map.get_into(&body[0], &body[1..])?.as_function()?;
                     self.right = Some(self.exec_function(f, line, &mut i)?);
                 }
@@ -254,9 +259,13 @@ impl Exec {
                 }
                 Ok(map.into())
             }
-            Accessor(head, body) => {
+            Accessor(AccessorHead::Literal(head), body) => {
                 let s = self.scope.borrow();
                 s.get(head)?.as_map()?.get_into(&body[0], &body[1..]).cloned()
+            }
+            Accessor(AccessorHead::Internal(head), body) => {
+                let s = self.scope.borrow();
+                s.internals.borrow().get(head)?.as_map()?.get_into(&body[0], &body[1..]).cloned()
             }
             _ => unreachable!(),
         }
@@ -266,7 +275,7 @@ impl Exec {
         if let Assignment::Literal(head) = &acc {
             self.scope.borrow_mut().set(head, list);
             Ok(())
-        } else if let Assignment::Accessor(head, body) = &acc {
+        } else if let Assignment::Accessor(AccessorHead::Literal(head), body) = &acc {
             let mut sc = self.scope.borrow_mut();
             let m = sc.get_mut(head)?.as_map_mut()?;
             let last = if body.len() == 1 {
@@ -365,7 +374,7 @@ impl Exec {
 
             Ok(())
         } else {
-            unreachable!()
+            err!(Domain, "Assignment to internal maps is forbidden.")
         }
     }
 
@@ -525,10 +534,14 @@ impl Exec {
                 f = self.scope.borrow().internals.borrow().get(s)?.clone().to_function()?;
             } else if let Node::Group(g) = n {
                 f = self.exec_train(g)?;
-            } else if let Node::Accessor(head, body) = n {
-                let sc = self.scope.clone();
-                let s = sc.borrow();
+            } else if let Node::Accessor(AccessorHead::Literal(head), body) = n {
+                let s = self.scope.borrow();
                 let map = s.get(head)?.to_map()?;
+                f = map.get_into(&body[0], &body[1..])?.as_function()?.clone();
+            } else if let Node::Accessor(AccessorHead::Internal(head), body) = n {
+                let s = self.scope.borrow();
+                let it = s.internals.borrow();
+                let map = it.get(head)?.as_map()?;
                 f = map.get_into(&body[0], &body[1..])?.as_function()?.clone();
             } else {
                 return err!(Syntax, "Unexpected node in train");
@@ -614,7 +627,7 @@ impl Exec {
 
             if let Assignment::Literal(head) = head {
                 self.scope.borrow_mut().set_function(head, res);
-            } else if let Assignment::Accessor(head, body) = head {
+            } else if let Assignment::Accessor(AccessorHead::Literal(head), body) = head {
                 let s = self.scope.clone();
                 let mut sc = s.borrow_mut();
                 let m = sc.get_mut(head)?.as_map_mut()?;
@@ -630,6 +643,8 @@ impl Exec {
                 it.write_internal(head, res.into())?;
             } else if let Assignment::Destruct(_) = head {
                 return err!(Value, "Cannot destructure non-instant expression.");
+            } else {
+                return err!(Domain, "Assigment to internal maps is forbidden.");
             }
         }
 
@@ -738,10 +753,15 @@ impl Exec {
         } else if let Node::LiteralInternal(name) = node {
             let t = self.scope.borrow().internals.borrow().get(name)?.clone();
             Ok(t)
-        } else if let Node::Accessor(head, body) = node {
-            let sc = self.scope.clone();
-            let s = sc.borrow();
+        } else if let Node::Accessor(AccessorHead::Literal(head), body) = node {
+            let s = self.scope.borrow();
             let map = s.get(head)?.to_map()?;
+            let t = map.get_into(&body[0], &body[1..])?.clone();
+            Ok(t)
+        } else if let Node::Accessor(AccessorHead::Internal(head), body) = node {
+            let s = self.scope.borrow();
+            let it = s.internals.borrow();
+            let map = it.get(head)?.as_map()?;
             let t = map.get_into(&body[0], &body[1..])?.clone();
             Ok(t)
         } else {

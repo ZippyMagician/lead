@@ -5,11 +5,24 @@ use super::list::{Array, List};
 use super::scalar::{self, Boxed};
 use crate::function::Function;
 use crate::scope::{Scope, mstat};
-use crate::utils;
-use crate::utils::error::{Status, err};
+use crate::utils::{self, error::{Status, err}};
 
 use rustc_hash::FxHashMap;
 use typed_arena::Arena;
+
+#[macro_export]
+macro_rules! map {
+    ($($key:expr => $value:expr);* $(;)?) => {{
+        let mut map = $crate::types::map::Map::new();
+        map.internal.reserve($crate::utils::_len!($($value),*));
+        $(
+            map.insert_static($key, $value);
+        )*
+        map
+    }};
+}
+
+pub use map;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[repr(transparent)]
@@ -37,6 +50,11 @@ impl Map {
     #[inline]
     pub fn insert(&mut self, key: &str, value: Type) {
         self.internal.insert(mstat(key), value);
+    }
+
+    #[inline]
+    pub fn insert_static(&mut self, key: &'static str, value: Type) {
+        self.internal.insert(key, value);
     }
 
     #[inline]
@@ -151,19 +169,6 @@ impl Map {
         }
     }
 }
-
-#[macro_export]
-macro_rules! map {
-    ($($key:expr => $value:expr),*,) => {{
-        $crate::map::Map {
-            internal: ::std::collections::HashMap::from([
-                $(($key.to_string(), $value)),*,
-            ]),
-        }
-    }}
-}
-
-pub use map;
 
 impl PartialOrd for Map {
     #[inline]

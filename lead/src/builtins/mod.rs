@@ -4,11 +4,7 @@ pub mod symbols;
 use operators::Operator;
 use symbols::Symbol;
 
-macro_rules! _len {
-    ($obj:literal) => { 1 };
-    () => { 0 };
-    ($obj:literal, $($objs:literal),+) => { 1 + _len!($($objs),+) }
-}
+use crate::utils::_len;
 
 macro_rules! _if {
     (true, true, $name:ident, $n:expr) => {

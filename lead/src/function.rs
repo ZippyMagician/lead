@@ -482,11 +482,11 @@ pub struct Opts<'a> {
 
 #[macro_export]
 macro_rules! function {
-    // DEPRECATED
     ($f:expr) => {
         $crate::function!(@op; $f)
     };
 
+    // DEPRECATED
     (@op; $f:expr) => {
         $crate::function::Function::Derived(::std::rc::Rc::new($crate::function::Derived {
             f: ::std::rc::Rc::new($f),

@@ -11,7 +11,7 @@ use std::hint::assert_unchecked;
 use std::rc::Rc;
 
 use super::function::{Callable, Function, Rank};
-use super::parse::Node;
+use super::parse::{AccessorHead, Node};
 use super::scope::Scope;
 use super::types::Type;
 use super::utils::error::{Status, err};
@@ -23,7 +23,7 @@ pub type Arena = Rc<RefCell<heap::Heap>>;
 
 #[inline(always)]
 pub fn maybe_utf8(v: Type) -> Status<String> {
-    if v.is_list() && unsafe { v.as_list_unchecked().get_type() == b'C' } {
+    if !v.is_empty() && v.is_list() && unsafe { v.as_list_unchecked().get_type() == b'C' } {
         let list = unsafe { v.as_list_unchecked() };
         let lines = unsafe { list.listc_unchecked() };
         for line in lines.chunks_exact(list.rank()[0]) {
@@ -56,9 +56,15 @@ pub fn is_instant(node: &Node<'_>, scope: &Scope) -> bool {
         LiteralInternal(s) => scope.borrow().internals.borrow().is_instant(s),
         Group(body) => body.last().is_none_or(|n| is_instant(n, scope)),
         // lmao
-        Accessor(head, body) => scope.borrow().get(head).is_ok_and(|n| {
+        Accessor(AccessorHead::Literal(head), body) => scope.borrow().get(head).is_ok_and(|n| {
             n.as_map().is_ok_and(|n| n.get_into(&body[0], &body[1..]).is_ok_and(|n| n.is_instant()))
         }),
+        Accessor(AccessorHead::Internal(head), body) => {
+            scope.borrow().internals.borrow().get(head).is_ok_and(|n| {
+                n.as_map()
+                    .is_ok_and(|n| n.get_into(&body[0], &body[1..]).is_ok_and(|n| n.is_instant()))
+            })
+        }
         If { .. } => true, // Statements (almost) always yield something
         Map(_) => true,
         _ => false,

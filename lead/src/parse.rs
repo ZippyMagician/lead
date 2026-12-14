@@ -16,10 +16,16 @@ use crate::utils::{Arena, generate_block};
 #[derive(Clone)]
 pub enum Assignment<'a> {
     Literal(&'a str),
-    Accessor(&'a str, Vec<&'a str>),
+    Accessor(AccessorHead<'a>, Vec<&'a str>),
     Internal(&'a str),
     // With better parsing could be generic `Assignment`
     Destruct(Vec<&'a str>),
+}
+
+#[derive(Clone, Copy)]
+pub enum AccessorHead<'a> {
+    Literal(&'a str),
+    Internal(&'a str),
 }
 
 #[derive(Clone, Default)]
@@ -39,7 +45,7 @@ pub enum Node<'a> {
     /// Map
     Map(Vec<(&'a str, Vec<Node<'a>>)>),
     /// Accessor
-    Accessor(&'a str, Vec<&'a str>),
+    Accessor(AccessorHead<'a>, Vec<&'a str>),
     /// Any function
     Function(Function),
     /// Parenthesized group of nodes
@@ -179,7 +185,7 @@ impl<'a> Parser<'a> {
                 let o = operators::Operator::get_operator(t.1).unwrap();
                 if o.is_monadic() { Ok(Node::MonadicOp(o)) } else { Ok(Node::DyadicOp(o)) }
             }
-            Literal => self.maybe_accessor(t),
+            Literal => self.maybe_accessor(AccessorHead::Literal(t.1)),
             Newline | CloseParen | Tab => Ok(Node::Line),
             OpenBracket => self.maybe_tag(),
             OpenParen => self.consume_group(),
@@ -310,7 +316,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn maybe_accessor(&mut self, head: &'a Token<'a>) -> Status<Node<'a>> {
+    fn maybe_accessor(&mut self, head: AccessorHead<'a>) -> Status<Node<'a>> {
         if self.next_if(TokenTag::Dot).is_some() {
             self.i += 1;
             let mut build = Vec::new();
@@ -327,9 +333,12 @@ impl<'a> Parser<'a> {
                 }
                 self.i += 1;
             }
-            Ok(Node::Accessor(head.1, build))
+            Ok(Node::Accessor(head, build))
         } else {
-            Ok(Node::Literal(head.1))
+            match head {
+                AccessorHead::Literal(head) => Ok(Node::Literal(head)),
+                AccessorHead::Internal(head) => Ok(Node::LiteralInternal(head)),
+            }
         }
     }
 
@@ -437,7 +446,7 @@ impl<'a> Parser<'a> {
     fn consume_internal(&mut self) -> Status<Node<'a>> {
         if let Some((_, lit)) = self.next_if(TokenTag::Literal) {
             self.i += 1;
-            Ok(Node::LiteralInternal(lit))
+            self.maybe_accessor(AccessorHead::Internal(lit))
         } else {
             err!(Syntax, "Invalid use of internal indicator.")
         }
@@ -629,6 +638,15 @@ impl<'a> Parser<'a> {
         }
 
         Ok(())
+    }
+}
+
+impl<'a> fmt::Display for AccessorHead<'a> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Literal(l) => write!(f, "{l}"),
+            Self::Internal(l) => write!(f, "[]{l}"),
+        }
     }
 }
 
