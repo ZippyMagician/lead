@@ -384,3 +384,11 @@ List will be updated as more internals are introduced. These generally are eithe
 | `[]foreign` |  Function    |    n/a    |Returns function pointer from linked external libs| |Requires `ffi` feature|
 | `[]time`    |  Function    |    n/a    |  `I []time C` evals lead program `C` `I` times, returns avg.| | |
 | `[]import`  |  Function    |    n/a    |Returns map over all global values from provided file| | |
+
+### `[]Fs`
+Enabled with the `file` feature. Currently has:
+|    Name     |           Usage          |
+|:-----------:|:------------------------:|
+| `[]Fs.open` | Yields platform-specific file descriptor. Dyadically takes flags (left), in the form of a string or integer, max `0b_1111`. In leading > trailing bits, append \| create \| write \| read |
+| `[]Fs.close`| Closes descriptor returned by `[]Fs.open`|
+| `[]Fs.read` | Monadically takes file descriptor *or* literal string representing the file path. Dyadically this is the left argument, with the right being the maximum size of the read in bytes.|

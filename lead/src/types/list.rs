@@ -223,6 +223,18 @@ impl List {
     }
 
     #[inline]
+    pub fn as_str<'a>(&'a self) -> Status<&'a str> {
+        if let Self::String(c) = &self {
+            match str::from_utf8(c.list()) {
+                Ok(ok) => Ok(ok),
+                _ => err!(Value, "Invalid UTF-8 string."),
+            }
+        } else {
+            err!(Value, "List not [`C].")
+        }
+    }
+
+    #[inline]
     pub fn listi(&self) -> Status<&[i64]> {
         if let Self::Integers(l) = &self { Ok(l.list()) } else { err!(Value, "List not [`I].") }
     }
@@ -518,7 +530,52 @@ impl<T: Scalar> From<Array<T>> for List {
     }
 }
 
-// TODO: Various functions implemented for `List`
+#[cfg(all(feature = "file", unix))]
+impl From<std::os::fd::RawFd> for List {
+    #[inline(always)]
+    fn from(f: std::os::fd::RawFd) -> Self {
+        Array::scalar(f as i64)
+    }
+}
+
+#[cfg(all(feature = "file", unix))]
+impl Into<Status<std::os::fd::RawFd>> for &List {
+    #[inline(always)]
+    fn into(self) -> Status<std::os::fd::RawFd> {
+        match self.listi() {
+            Ok([f]) => {
+                Ok(*f as _)
+            }
+            _ => err!(Value, "Invalid file descriptor."),
+        }
+    }
+}
+
+#[cfg(all(feature = "file", windows))]
+impl From<std::os::windows::io::RawHandle> for List {
+    #[inline(always)]
+    fn from(f: std::os::windows::io::RawHandle) -> Self {
+        Array::scalar(f as usize as i64)
+    }
+}
+
+#[cfg(all(feature = "file", windows))]
+impl Into<Status<std::os::windows::io::RawHandle>> for &List {
+    #[inline(always)]
+    fn into(self) -> Status<std::os::windows::io::RawHandle> {
+        match self.listi() {
+            Ok([f]) => {
+                let p = *f as usize as _;
+                if p.is_null() || p as isize == -1 {
+                    err!(Value, "Invalid handle value.")
+                } else {
+                    Ok(p)
+                }
+            }
+            _ => err!(Value, "Invalid handle type."),
+        }
+    }
+}
 
 #[derive(Debug)]
 #[repr(C)]
@@ -709,22 +766,22 @@ impl<T: Scalar> Array<T> {
     where
         U: Iterator<Item = T>,
     {
-        unsafe { Self::alloc_iter_inner(r, bucket).map(T::wrap) }
+        unsafe { Ok(T::wrap(Self::alloc_iter_inner(r, bucket))) }
     }
 
     // SAFETY: See above
     #[inline(always)]
-    pub(crate) unsafe fn alloc_iter_inner<U>(r: &[usize], bucket: U) -> Status<Array<T>>
+    pub(crate) unsafe fn alloc_iter_inner<U>(r: &[usize], bucket: U) -> Array<T>
     where
         U: Iterator<Item = T>,
     {
         let count: usize = r.iter().product();
         let dims = r.len();
         if dims == 0 {
-            return Ok(Self::empty());
+            return Self::empty();
         }
         let rank = SmallVec::from_slice(r);
-        Ok(unsafe { Self::new(Scalars::from_iter(bucket, count), dims, rank) })
+        unsafe { Self::new(Scalars::from_iter(bucket, count), dims, rank) }
     }
 
     // SAFETY: Assumes all sizes within the struct are valid in respect to the data

@@ -3,11 +3,12 @@ use std::cell::RefCell;
 use std::fmt::{self, Debug};
 use std::rc::Rc;
 
-use crate::function::Function;
+use crate::function::{Function, function};
 use crate::types::Type;
 use crate::types::list::List;
-use crate::utils::Arena;
-use crate::utils::error::{Status, err};
+use crate::utils::{self, Arena};
+
+use utils::error::{Status, err};
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -64,6 +65,7 @@ impl ScopeInternal {
         self.env.contains_key(name) || self.parent.as_ref().is_some_and(|s| s.borrow().has(name))
     }
 
+    // NOTE: Clones, since it can search the parent, behind an `Rc`
     pub fn get(&self, name: &str) -> Status<Type> {
         match (self.env.get(name), self.parent.as_ref()) {
             (Some(t), _) => Ok(t.clone()),
@@ -235,6 +237,136 @@ impl Internals {
         map.insert("RANGEI", true.into());
         map.insert("IO", 0i64.into());
 
+        // Maps
+        #[cfg(feature = "file")]
+        {
+            map.insert("Fs", crate::types::map::map! {
+                // read/write default, opens descriptor / handle
+                "open" => function!(|a, b, _| {
+                    let (path, fl) = if let Some(b) = &b {
+                        (b.as_list()?.as_str()?, match a.as_list()? {
+                            List::Integers(i) if let [f] = i.list() && *f <= 0b_1111_i64 => *f as u8,
+                            List::Booleans(b) if let [f] = b.list() => *f as u8,
+                            List::String(c) if let [f] = c.list() && *f <= 0b_1111_u8 => *f,
+                            List::String(c) => {
+                                let s = unsafe { str::from_utf8_unchecked(c.list()) };
+                                let mut n = 0;
+                                if s.contains('r') { n = n | 1; } // read
+                                if s.contains('w') { n = n | (1 << 1); } // write
+                                if s.contains('c') { n = n | (1 << 2); } // create
+                                if s.contains('a') { n = n | (1 << 3); } // append
+                                n
+                            },
+                            _ => return err!(Value, "Invalid flags provided.")
+                        })
+                    } else {
+                        (a.as_list()?.as_str()?, 0b_11) // default is read/write
+                    };
+                    let file = std::fs::OpenOptions::new()
+                        .read(fl & 1 == 1)
+                        .write(fl >> 1 & 1 == 1)
+                        .create(fl >> 2 & 1 == 1)
+                        .append(fl >> 3 & 1 == 1)
+                        .open(path)?;
+                    #[cfg(windows)]
+                    {
+                        use std::os::windows::io::IntoRawHandle;
+                        let handle = unsafe { file.into_raw_handle() };
+                        Ok(Type::List(List::from(handle)))
+                    }
+                    #[cfg(unix)]
+                    {
+                        use std::os::fd::IntoRawFd;
+                        let fd = file.into_raw_fd();
+                        Ok(Type::List(List::from(fd)))
+                    }
+                    #[cfg(all(not(windows), not(unix)))]
+                    {
+                        err!(Internal, "Unsupported operating system.")
+                    }
+                }).into();
+                // for closing descriptor / handle
+                "close" => function!(|a, b, _| {
+                    if b.is_some() {
+                        return err!(Argument, "Only one argument supported for '[]Fs.open'");
+                    }
+                    #[cfg(windows)]
+                    {
+                        use std::os::windows::io::{FromRawHandle, OwnedHandle};
+                        let handle: Status<_> = a.as_list()?.into();
+                        drop(unsafe { OwnedHandle::from_raw_handle(handle?) });
+                        Ok(List::empty().into())
+                    }
+                    #[cfg(unix)]
+                    {
+                        use std::os::fd::{FromRawFd, OwnedFd};
+                        let fd: Status<_> = a.as_list()?.into();
+                        drop(unsafe { OwnedFd::from_raw_fd(fd?) });
+                        Ok(List::empty().into())
+                    }
+                    #[cfg(all(not(windows), not(unix)))]
+                    {
+                        err!(Internal, "Unsupported operating system.")
+                    }
+                }).into();
+                "read" => function!(|a, b, _| {
+                    use crate::utils::symbols::build_rc;
+                    use crate::types::list::Array;
+
+                    let size = if let Some(b) = b {
+                        let Ok([size]) = b.as_list()?.listi() else {
+                            return err!(Value, "Invalid buffer size provided to '[]Fs.read'");
+                        };
+                        Some(*size as usize)
+                    } else {
+                        None
+                    };
+
+                    #[cfg(windows)]
+                    {
+                        let data = match a.as_list()?.into() {
+                            Ok(handle) => utils::with_file(handle, |file| {
+                                let v = utils::read_bytes(file, size)?;
+                                let rc = build_rc(v.len(), |b| { b.extend(&v[..]); Ok(()) })?;
+                                Ok::<_, utils::error::Error>(Array::<u8>::new(rc, 1, smallvec::smallvec![v.len()]))
+                            }),
+                            _ if matches!(a, Type::List(List::String(_))) => unsafe {
+                                let mut file = std::fs::File::open(a.to_list_unchecked().as_str()?)?;
+                                let v = utils::read_bytes(&mut file, size)?;
+                                let rc = build_rc(v.len(), |b| { b.extend(&v[..]); Ok(()) })?;
+                                Ok::<_, utils::error::Error>(Array::<u8>::new(rc, 1, smallvec::smallvec![v.len()]))
+                            }
+                            _ => err!(Value, "Expected file handle or literal path."),
+                        };
+                        Ok(Type::List(List::String(data?)))
+                    }
+                    #[cfg(unix)]
+                    {
+                        let data = match a.as_list()?.into() {
+                            Ok(fd) => utils::with_file(fd, |file| {
+                                let v = utils::read_bytes(file, size)?;
+                                let rc = build_rc(v.len(), |b| { b.extend(&v[..]); Ok(()) })?;
+                                Ok::<_, utils::error::Error>(Array::<u8>::new(rc, 1, smallvec::smallvec![v.len()]))
+                            }),
+                            _ if matches!(a, Type::List(List::String(_))) => unsafe {
+                                let mut file = std::fs::File::open(a.to_list_unchecked().as_str()?)?;
+                                let v = utils::read_bytes(&mut file, size)?;
+                                let rc = build_rc(v.len(), |b| { b.extend(&v[..]); Ok(()) })?;
+                                Ok::<_, utils::error::Error>(Array::<u8>::new(rc, 1, smallvec::smallvec![v.len()]))
+                            }
+                            _ => err!(Value, "Expected file descriptor or literal path."),
+                        };
+                        Ok(Type::List(List::String(data?)))
+                    }
+                    #[cfg(all(not(windows), not(unix)))]
+                    {
+                        err!(Internal, "Unsupported operating system.")
+                    }
+                }).into();
+            }.into());
+            // TODO: write, seek(?)
+        }
+
         // Functions
         #[cfg(feature = "ffi")]
         {
@@ -368,7 +500,7 @@ impl Internals {
                 let sym = internal::link_symbol(&name)?;
                 let ar = arena.clone();
                 Ok(Some(
-                    crate::function!(move |a, b, _| {
+                    function!(move |a, b, _| {
                         internal::call_symbol(
                             sym.clone(),
                             None,
@@ -399,7 +531,7 @@ impl Internals {
                 let sym = internal::link_symbol(&name)?;
                 let ar = arena.clone();
                 Ok(Some(
-                    crate::function!(move |a, b, _| {
+                    function!(move |a, b, _| {
                         if b.is_some() {
                             std::hint::cold_path();
                             return err!(Argument, "Foreign functions only take 1 arg.");
@@ -410,9 +542,6 @@ impl Internals {
                     .into(),
                 ))
             }
-            #[cfg(not(feature = "wasm"))]
-            b"STDOUT" => err!(Domain, format!("Cannot treat {name:?} as executable.")),
-            b"RANGEI" | b"IO" => err!(Domain, format!("Cannot treat {name:?} as executable.")),
             _ => self
                 .map
                 .get(name)

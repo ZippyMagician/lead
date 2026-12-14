@@ -314,9 +314,9 @@ macro_rules! scalar_map {
         if $a.len() == $b.len() {
             let values = $a.list();
             let rank = if $a.dims() >= $b.dims() { $a.rank() } else { $b.rank() };
-            unsafe {
+            Ok(unsafe {
                 Array::alloc_iter_inner(rank, values.iter().zip($b.list()).map(|($l, $r)| $e1))
-            }
+            })
         } else if $a.is_empty() {
             Ok(Array::empty())
         } else if $b.is_empty() {
@@ -324,35 +324,35 @@ macro_rules! scalar_map {
         } else if $a.is_scalar() {
             let $l = $a.list()[0];
             let rank = $b.rank();
-            unsafe {
+            Ok(unsafe {
                 Array::alloc_iter_inner(
                     rank,
                     $b.list().iter().zip(::std::iter::repeat_n($l, $b.len())).map(|($l, $r)| $e2),
                 )
-            }
+            })
         } else if $b.is_scalar() {
             let $r = $b.list()[0];
             let rank = $a.rank();
-            unsafe {
+            Ok(unsafe {
                 Array::alloc_iter_inner(
                     rank,
                     $a.list().iter().zip(::std::iter::repeat_n($r, $a.len())).map(|($l, $r)| $e3),
                 )
-            }
+            })
         } else if $a.len() % $b.len() == 0 {
             let m = $a.list();
             let o = $b.list();
             let rank = $a.rank();
-            unsafe {
+            Ok(unsafe {
                 Array::alloc_iter_inner(rank, m.iter().zip(o.iter().cycle()).map(|($l, $r)| $e1))
-            }
+            })
         } else if $b.len() % $a.len() == 0 {
             let m = $b.list();
             let o = $a.list();
             let rank = $b.rank();
-            unsafe {
+            Ok(unsafe {
                 Array::alloc_iter_inner(rank, m.iter().zip(o.iter().cycle()).map(|($r, $l)| $e1))
-            }
+            })
         } else {
             err!(Rank, concat!("dyadic ", $op))
         }

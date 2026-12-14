@@ -18,4 +18,5 @@ readline = ["dep:rustyline"]
 
 # Forwarded features
 fmt-functions = ["lead/fmt-functions"]
+file = ["lead/file"]
 ffi = ["lead/ffi"]

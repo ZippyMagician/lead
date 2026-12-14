@@ -82,6 +82,47 @@ pub fn generate_block(nodes: Vec<Node<'_>>, scope: Scope) -> Function {
     )
 }
 
+#[cfg(all(feature = "file", unix))]
+pub(crate) fn with_file<R>(fd: std::os::fd::RawFd, f: impl FnOnce(&mut std::fs::File) -> R) -> R {
+    use std::fs::File;
+    use std::mem::ManuallyDrop;
+    use std::os::fd::FromRawFd;
+    let mut file = ManuallyDrop::new(unsafe { File::from_raw_fd(fd) });
+    f(&mut file)
+}
+
+#[cfg(all(feature = "file", windows))]
+pub(crate) fn with_file<R>(
+    handle: std::os::windows::io::RawHandle, f: impl FnOnce(&mut std::fs::File) -> R,
+) -> R {
+    use std::fs::File;
+    use std::mem::ManuallyDrop;
+    use std::os::windows::io::FromRawHandle;
+    let mut file = ManuallyDrop::new(unsafe { File::from_raw_handle(handle) });
+    f(&mut file)
+}
+
+#[cfg(feature = "file")]
+pub(crate) fn read_bytes(
+    file: &mut std::fs::File, size: Option<usize>,
+) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+
+    let mut v = Vec::new();
+    match size {
+        Some(n) => {
+            v.reserve(n.min(1 << 20));
+            file.by_ref().take(n as u64).read_to_end(&mut v)?;
+        }
+        None => {
+            let size = file.metadata().map(|m| m.len() as usize).unwrap_or(0);
+            v.reserve(size);
+            file.read_to_end(&mut v)?;
+        }
+    }
+    Ok(v)
+}
+
 // BOXES_TL = 0, 3, 0, 3, 0, 3, 0, 3, 1, 4, 1, 4, 1, 4, 1, 4
 // BOXES_TR = 2, 5, 1, 4, 2, 5, 1, 4, 2, 5, 1, 4, 2, 5, 1, 4
 // BOXES_BR = 8, 8, 7, 7, 5, 5, 4, 4, 8, 8, 7, 7, 5, 5, 4, 4
@@ -172,10 +213,10 @@ pub(crate) fn fmt_float(x: OrderedFloat<f64>) -> std::borrow::Cow<'static, str> 
     }
 }
 
-#[inline(always)]
-pub const fn unlikely(b: bool) -> bool {
-    if b {
-        std::hint::cold_path();
-    }
-    b
+macro_rules! _len {
+    () => { 0 };
+    ($obj:expr) => { 1 };
+    ($obj:expr, $($objs:expr),+) => { 1 + $crate::utils::_len!($($objs),+) }
 }
+
+pub(crate) use _len;
