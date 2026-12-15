@@ -216,7 +216,7 @@ macro_rules! impl_ftable {
                     $($(#[cfg(feature = $feature)])? { s += 1; })*
                     s
                 }] = [
-                    $({
+                    $($(#[cfg(feature = $feature)])? {
                         const FM: MonadImpl = MonadImpl::$tag($monad);
                         const FD: DyadImpl = DyadImpl::$tag($dyad);
                         const { Def { m: (FM, 99), d: (FD, [99, 99]) } }
