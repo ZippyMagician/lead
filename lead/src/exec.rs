@@ -433,6 +433,7 @@ impl Exec {
                 f.dyadic_call(&self.arena, &self.scope, left, right).map(Some)
             } else {
                 let res = f.monadic_call(&self.arena, &self.scope, right);
+                // NOTE: A bit hacky
                 if name == "extern" { res.map(|_| None) } else { res.map(|s| Some(s)) }
             }
         }

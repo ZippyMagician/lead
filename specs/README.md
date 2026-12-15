@@ -391,4 +391,7 @@ Enabled with the `file` feature. Currently has:
 |:-----------:|:------------------------:|
 | `[]Fs.open` | Yields platform-specific file descriptor. Dyadically takes flags (left), in the form of a string or integer, max `0b_1111`. In leading > trailing bits, append \| create \| write \| read |
 | `[]Fs.close`| Closes descriptor returned by `[]Fs.open`|
-| `[]Fs.read` | Monadically takes file descriptor *or* literal string representing the file path. Dyadically this is the left argument, with the right being the maximum size of the read in bytes.|
+| `[]Fs.seek` | Takes file descriptor, moves cursor in accordance with left arg. `$ = 1` = offset from current position. When the left argument is `$ = 2`, `_1 n` is offset from end, `0 n` is offset from current position, `1 n` is offset from start. |
+| `[]Fs.read` | Monadically takes file descriptor *or* literal file path. Dyadically the left argument is the maximum size of the *next* read in bytes, from the current point.|
+| `[]Fs.lines`| Reads lines of file descriptor *or* literal file path, returns list of strings. |
+| `[]Fs.write`| Takes file descriptor *or* literal file path as left argument, write is any `Type`. |

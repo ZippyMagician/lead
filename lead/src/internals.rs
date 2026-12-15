@@ -45,7 +45,6 @@ impl Internals {
         // Maps
         #[cfg(feature = "file")]
         {
-            // TODO: write, seek(?)
             map.insert(
                 "Fs",
                 map! {
@@ -53,8 +52,14 @@ impl Internals {
                     "open" => function!(@ft; FTable::FsOpen).into();
                     // for closing descriptor / handle
                     "close" => function!(@ft; FTable::FsClose).into();
+                    // seeks cursor position
+                    "seek" => function!(@ft; FTable::FsSeek).into();
                     // optional byte count, can take direct file path
                     "read" => function!(@ft; FTable::FsRead).into();
+                    // read lines
+                    "lines" => function!(@ft; FTable::FsLines).into();
+                    // can take direct file path
+                    "write" => function!(@ft; FTable::FsWrite).into();
                 }
                 .into(),
             );
@@ -189,6 +194,12 @@ pub enum FTable {
     FsClose,
     #[cfg(feature = "file")]
     FsRead,
+    #[cfg(feature = "file")]
+    FsWrite,
+    #[cfg(feature = "file")]
+    FsSeek,
+    #[cfg(feature = "file")]
+    FsLines,
 
     #[cfg(feature = "ffi")]
     FfiExtern,
@@ -253,6 +264,12 @@ impl_ftable! {
     FsClose => (b"[]Fs.close", fs::close_monad, fs::close_dyad, Nil);
     #[cfg(feature = "file")]
     FsRead => (b"[]Fs.read", fs::read_monad, fs::read_dyad, Nil);
+    #[cfg(feature = "file")]
+    FsSeek => (b"[]Fs.seek", fs::seek_monad, fs::seek_dyad, Nil);
+    #[cfg(feature = "file")]
+    FsLines => (b"[]Fs.lines", fs::lines_monad, fs::lines_dyad, Nil);
+    #[cfg(feature = "file")]
+    FsWrite => (b"[]Fs.write", fs::write_monad, fs::write_dyad, General);
 
     #[cfg(feature = "ffi")]
     FfiExtern => (b"[]extern", ffi::extern_monad, ffi::extern_dyad, Nil);
