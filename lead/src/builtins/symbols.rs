@@ -662,11 +662,15 @@ pub(super) fn binom(a: Type, b: Type, o: &Opts) -> Status<Type> {
         return match b {
             Boxes(mut b) => {
                 for_0!(b; [k] = {
-                    let key = k.unbox().to_string();
-                    let value = a.get(&key)?;
-                    scalar::boxed_t(&o.a, value.clone())?
+                    let key = k.unbox().as_list()?.as_str()?;
+                    let value = a.get(key)?;
+                    scalar::boxed_t(o.a, value.clone())?
                 });
                 Ok(Type::List(Boxes(b)))
+            }
+            String(s) => {
+                let value = a.get(str::from_utf8(s.list())?)?;
+                Ok(Type::List(Array::scalar(scalar::boxed_t(o.a, value.clone())?)))
             }
             _ => err!(Domain, "'!' invalid type of list, expected [`X]."),
         };

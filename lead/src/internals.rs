@@ -10,6 +10,7 @@ use crate::function::{Def, Function, FunctionDef, WrappedDef, function};
 use crate::scope::mstat;
 use crate::types::Type;
 use crate::types::list::List;
+#[allow(unused_imports)]
 use crate::types::map::map;
 use crate::utils;
 
