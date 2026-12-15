@@ -257,6 +257,7 @@ Partial trains, of course, support constants within them too.
 | ```"``` |  ```u"``` |   Each  |  99  |  Each  |99 99 | Each of leading axis |
 | ```":```|  ```u":```|  Atoms  |   0  |  Atoms | 0 0  | Applies through boxed atoms |
 | ```".```|```u".v```/```u".n```| Repeat/Until| 99 | Repeat/Until | 99, 99| Dyadic until described below |
+| ```$.```|```M$.```/```F$.```/```S$.```| Wrapped| 99 | Wrapped | 99|\`: : alt. of `!` map indexing. \`C: arbitrary execution, yields function. \`{}: yields callable function from `Type`. |
 
 ##### Monad vs. Dyad ```u".v```
 For instance, in the case of:

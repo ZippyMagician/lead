@@ -81,15 +81,15 @@ macro_rules! define_syms {
 }
 
 macro_rules! define_op {
-    (@emit, $self:ident, $rep:ident, true, $func:expr, $l:expr, $r:expr) => {
+    (@emit, $self:ident, $rep:ident, true, $func:expr, $l:expr, $r:expr, $a:expr, $s:expr) => {
         if *$self == Self::$rep {
-            return $func($l);
+            return $func($l, $a, $s);
         }
     };
 
-    (@emit, $self:ident, $rep:ident, false, $func:expr, $l:expr, $r:expr) => {
+    (@emit, $self:ident, $rep:ident, false, $func:expr, $l:expr, $r:expr, $a:expr, $s:expr) => {
         if *$self == Self::$rep {
-            return $func($l, $r.unwrap());
+            return $func($l, $r.unwrap(), $a, $s);
         }
     };
 
@@ -120,8 +120,10 @@ macro_rules! define_op {
                 &self,
                 l: $crate::types::Type,
                 r: Option<$crate::types::Type>,
+                a: &$crate::utils::Arena,
+                s: &$crate::scope::Scope,
             ) -> $crate::utils::error::Status<$crate::function::Function> {
-                $(define_op!(@emit, self, $rep, $flag, $func, l, r));*;
+                $(define_op!(@emit, self, $rep, $flag, $func, l, r, a, s));*;
                 crate::utils::error::err!(Internal, "TODO: <builtins.rs> @ Operator::getop")
             }
         }
@@ -177,4 +179,5 @@ define_op! {
     Each => (b"\"", true, operators::each);
     EachAtom => (b"\":", true, operators::eachatom);
     RepeatUntil => (b"\".", false, operators::repeat_until);
+    Wrapped => (b"$.", true, operators::wrapped);
 }

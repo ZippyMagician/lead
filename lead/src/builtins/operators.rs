@@ -3,9 +3,16 @@ use crate::function::{Function, function};
 use crate::types::Type;
 use crate::types::list::{Array, List};
 use crate::types::scalar::{self, Scalar};
+
+use crate::exec::Exec;
+use crate::lex::Lexer;
+use crate::parse::Parser;
+use crate::scope::Scope;
+
 use crate::utils::error::{Status, err};
 use crate::utils::list::iter_ints;
-use crate::utils::symbols::build_rc;
+use crate::utils::symbols::{build_rc, for_0};
+use crate::utils::{Arena, is_instant};
 
 use smallvec::smallvec;
 
@@ -34,11 +41,13 @@ pub enum Operator {
     EachAtom,
     /// `".`
     RepeatUntil,
+    /// `$.`
+    Wrapped,
 }
 
 // FIXME: Rank isn't passed through these
 #[inline]
-pub(crate) fn atop_bind(l: Type, r: Type) -> Status<Function> {
+pub(crate) fn atop_bind(l: Type, r: Type, _: &Arena, _: &Scope) -> Status<Function> {
     if l.is_instant() && r.is_instant() {
         return err!(Domain, "'&' cannot bind 2 instants.");
     }
@@ -63,7 +72,7 @@ pub(crate) fn atop_bind(l: Type, r: Type) -> Status<Function> {
 }
 
 #[inline]
-pub(crate) fn hook_default(l: Type, r: Type) -> Status<Function> {
+pub(crate) fn hook_default(l: Type, r: Type, _: &Arena, _: &Scope) -> Status<Function> {
     if l.is_instant() && r.is_instant() {
         return err!(Domain, "'&:' cannot bind 2 instants.");
     }
@@ -93,7 +102,7 @@ pub(crate) fn hook_default(l: Type, r: Type) -> Status<Function> {
 }
 
 #[inline]
-pub(crate) fn over_rank(l: Type, r: Type) -> Status<Function> {
+pub(crate) fn over_rank(l: Type, r: Type, _: &Arena, _: &Scope) -> Status<Function> {
     if l.is_instant() {
         return err!(Domain, "'@' left function cannot be instant.");
     }
@@ -139,7 +148,7 @@ pub(crate) fn over_rank(l: Type, r: Type) -> Status<Function> {
 }
 
 #[inline]
-pub fn otherwise(l: Type, b: Type) -> Status<Function> {
+pub fn otherwise(l: Type, b: Type, _: &Arena, _: &Scope) -> Status<Function> {
     let f = l.to_function()?;
 
     if b.is_instant() {
@@ -206,7 +215,7 @@ pub fn otherwise(l: Type, b: Type) -> Status<Function> {
 }
 
 #[inline]
-pub fn fold(f: Type) -> Status<Function> {
+pub fn fold(f: Type, _: &Arena, _: &Scope) -> Status<Function> {
     let f = f.to_function()?;
 
     Ok(function!(1, [0, 99], move |a, b, o| {
@@ -215,7 +224,7 @@ pub fn fold(f: Type) -> Status<Function> {
 }
 
 #[inline]
-pub(crate) fn scan_table(f: Type) -> Status<Function> {
+pub(crate) fn scan_table(f: Type, _: &Arena, _: &Scope) -> Status<Function> {
     let f = f.to_function()?;
     Ok(function!(99, [99, 99], move |a, b, o| {
         if let Some(b) = b { each::table(&f, a, b, o) } else { each::scan(&f, a, o) }
@@ -223,7 +232,7 @@ pub(crate) fn scan_table(f: Type) -> Status<Function> {
 }
 
 #[inline]
-pub(crate) fn tie_commute(f: Type) -> Status<Function> {
+pub(crate) fn tie_commute(f: Type, _: &Arena, _: &Scope) -> Status<Function> {
     let f = f.to_function()?;
     Ok(function!(move |a, b, o| {
         if let Some(b) = b {
@@ -235,7 +244,7 @@ pub(crate) fn tie_commute(f: Type) -> Status<Function> {
 }
 
 #[inline]
-pub(crate) fn each(f: Type) -> Status<Function> {
+pub(crate) fn each(f: Type, _: &Arena, _: &Scope) -> Status<Function> {
     let f = f.to_function()?;
     Ok(function!(99, [99, 99], move |a, b, o| {
         let keys_a = if a.is_map() { a.to_map()?.key_values(o.a) } else { a.to_list() }?;
@@ -257,7 +266,7 @@ pub(crate) fn each(f: Type) -> Status<Function> {
 }
 
 #[inline]
-pub(crate) fn eachatom(f: Type) -> Status<Function> {
+pub(crate) fn eachatom(f: Type, _: &Arena, _: &Scope) -> Status<Function> {
     let f = f.to_function()?;
     Ok(function!(0, [0, 0], move |a, b, o| {
         if let Some(b) = b {
@@ -269,7 +278,7 @@ pub(crate) fn eachatom(f: Type) -> Status<Function> {
 }
 
 #[inline]
-pub(crate) fn repeat_until(l: Type, r: Type) -> Status<Function> {
+pub(crate) fn repeat_until(l: Type, r: Type, _: &Arena, _: &Scope) -> Status<Function> {
     let f = l.to_function()?;
 
     if r.is_scalar() {
@@ -375,5 +384,56 @@ pub(crate) fn repeat_until(l: Type, r: Type) -> Status<Function> {
         }))
     } else {
         err!(Domain, "'\".' invalid operands.")
+    }
+}
+
+#[inline]
+pub(crate) fn wrapped(f: Type, a: &Arena, s: &Scope) -> Status<Function> {
+    match f {
+        Type::Function(f) => Ok(f),
+        Type::List(List::String(line)) => unsafe {
+            let line = str::from_utf8(line.list())?;
+            let mut lex = Lexer::new_hl(line);
+            lex.tokenize()?;
+            let mut parse = Parser::new(a.clone(), s.clone(), lex.tokens());
+            parse.parse()?;
+            let mut nodes = parse.nodes();
+            nodes.pop(); // NOTE: Expects single line
+            let mut exec = Exec::new_imm(a.clone(), s.clone());
+
+            if nodes.last().is_none_or(|n| is_instant(&n, &s)) {
+                let mut v = Vec::with_capacity(nodes.len());
+                // SAFETY: `v` is dropped following this, so it doesn't need to be `'static`.
+                // However, the compiler does not know that.
+                exec.exec_block(std::mem::transmute(nodes.as_slice()), &mut v)?;
+                exec.right
+                    .take()
+                    .map(Function::scalar)
+                    .ok_or_else(|| err!(Domain, "'$.' expected instant value."; ?))
+            } else {
+                exec.exec_train(nodes)
+            }
+        },
+        Type::Map(map) => Ok(function!(99, [99, 99], move |a, b, o| {
+            if b.is_some() {
+                return err!(Argument, "'[:]{}$.' takes one arg.");
+            }
+            return match a.to_list()? {
+                List::Boxes(mut b) => {
+                    for_0!(b; [k] = {
+                        let key = k.unbox().as_list()?.as_str()?;
+                        let value = map.get(key)?;
+                        scalar::boxed_t(o.a, value.clone())?
+                    });
+                    Ok(Type::List(List::Boxes(b)))
+                }
+                List::String(s) => {
+                    let value = map.get(str::from_utf8(s.list())?)?;
+                    Ok(Type::List(Array::scalar(scalar::boxed_t(o.a, value.clone())?)))
+                }
+                _ => err!(Domain, "'!' invalid type of list, expected [`X]."),
+            };
+        })),
+        _ => err!(Internal, "TODO(?): More functionality for '$.'."),
     }
 }

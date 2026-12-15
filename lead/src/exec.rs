@@ -462,11 +462,16 @@ impl Exec {
     fn exec_operator<'a>(
         &mut self, o: Operator, l: Node<'a>, r: Option<Node<'a>>,
     ) -> Status<Function> {
-        o.getop(self.maybe_instant(l)?, r.map_or(Ok(None), |n| self.maybe_instant(n).map(Some))?)
+        o.getop(
+            self.maybe_instant(l)?,
+            r.map_or(Ok(None), |n| self.maybe_instant(n).map(Some))?,
+            &self.arena,
+            &self.scope,
+        )
     }
 
     #[inline]
-    fn exec_train<'a>(&mut self, mut g: Vec<Node<'a>>) -> Status<Function> {
+    pub(crate) fn exec_train<'a>(&mut self, mut g: Vec<Node<'a>>) -> Status<Function> {
         if g.is_empty() {
             return Ok(Function::scalar(Type::List(List::empty())));
         }
