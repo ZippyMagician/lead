@@ -1895,11 +1895,11 @@ pub(crate) fn inc(a: List, o: &Opts) -> Status<List> {
 // leftcurlyd | { | 1, 99 | Take
 pub(crate) fn take(a: List, b: List, o: &Opts) -> Status<List> {
     if o.rd[0] as usize > 1 {
-        return err!(Domain, "'{{' left rank cannot be above 1");
+        return err!(Domain, "'{' left rank cannot be above 1");
     }
     maybe_apply!(o.rd[0] as usize >= a.dims() && o.rd[1] as usize >= b.dims(), &o.a, a, b, o.rd, {
         let indices = iter_ints!(a, |it| it
-            .map(|n| if n >= 0 { Ok(n as usize) } else { err!(Domain, "'{{' indices must be >0.") })
+            .map(|n| if n >= 0 { Ok(n as usize) } else { err!(Domain, "'{' indices must be >0.") })
             .collect::<Status<Vec<usize>>>())?;
         let rank = b.rank();
 
@@ -1990,7 +1990,7 @@ pub(crate) fn dec(a: List, o: &Opts) -> Status<List> {
         String(mut s) => {
             for_0!(s; [v] = if *v == 0 {
                 cold_path();
-                return err!(NaN, "'}}' on [`C] 0.");
+                return err!(NaN, "'}' on [`C] 0.");
             } else {
                 *v - 1
             });
