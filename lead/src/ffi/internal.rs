@@ -24,7 +24,7 @@ pub(crate) fn load_library(lib: &Path) -> Status {
     let mut lock = CTX_LIBS
         .write()
         .ok()
-        .ok_or(Error::Internal("Failed to acquire shared libraries".into()))?;
+        .ok_or_else(|| err!(Internal, "Failed to acquire shared libraries"; ?))?;
     unsafe {
         lock.push(Library::new(lib.to_str().unwrap().trim())?);
     }

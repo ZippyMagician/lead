@@ -3,6 +3,7 @@ use std::fmt::{self, Debug, Display};
 use std::rc::Rc;
 
 use crate::builtins::symbols::Symbol;
+use crate::internals::FTable;
 use crate::parse::Node;
 use crate::scope::{Guard, Scope};
 use crate::types::Type;
@@ -14,6 +15,36 @@ use crate::utils::function::*;
 thread_local! {
     /// Used by `Callable`
     static BUFFER: RefCell<Vec<Vec<Node<'static>>>> = RefCell::new(Vec::new());
+}
+
+pub trait FunctionDef {
+    fn def(self) -> &'static Def;
+    fn get_name(&self) -> &'static [u8];
+}
+
+#[repr(C, u8)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum WrappedDef {
+    Symbol(Symbol),
+    Interpreter(FTable),
+}
+
+impl FunctionDef for WrappedDef {
+    #[inline(always)]
+    fn def(self) -> &'static Def {
+        match self {
+            Self::Symbol(s) => s.def(),
+            Self::Interpreter(s) => s.def(),
+        }
+    }
+
+    #[inline(always)]
+    fn get_name(&self) -> &'static [u8] {
+        match self {
+            Self::Symbol(s) => s.get_name(),
+            Self::Interpreter(s) => s.get_name(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -47,14 +78,14 @@ pub struct Rank {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Builtin {
     pub r: Rank,
-    pub s: Symbol,
+    pub s: WrappedDef,
 }
 
 impl Builtin {
     #[inline]
-    pub fn new(s: Symbol) -> Self {
+    pub fn new<T: Into<WrappedDef> + FunctionDef + Copy>(s: T) -> Self {
         let d = s.def();
-        Self { s, r: Rank { m: d.m.1, d: d.d.1 } }
+        Self { s: s.into(), r: Rank { m: d.m.1, d: d.d.1 } }
     }
 
     #[inline]
@@ -353,7 +384,7 @@ impl Function {
     #[inline]
     pub fn symbol(&self) -> Option<Symbol> {
         match self {
-            Self::Builtin(Builtin { s, .. }) => Some(*s),
+            Self::Builtin(Builtin { s: WrappedDef::Symbol(s), .. }) => Some(*s),
             _ => None,
         }
     }
@@ -484,6 +515,10 @@ pub struct Opts<'a> {
 macro_rules! function {
     ($f:expr) => {
         $crate::function!(@op; $f)
+    };
+
+    (@ft; $f:expr) => {
+        $crate::function::Function::Builtin($crate::function::Builtin::new($f))
     };
 
     // DEPRECATED

@@ -10,7 +10,7 @@ use crate::utils::symbols::build_rc;
 use smallvec::smallvec;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-#[repr(C)]
+#[repr(u8)]
 pub enum Operator {
     #[default]
     Null,

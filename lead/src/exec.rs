@@ -234,27 +234,8 @@ impl Exec {
                     if utils::is_instant(&value, &self.scope) {
                         map.insert(key, self.exec_instant(value)?);
                     } else {
-                        let mut body =
-                            if let Node::Group(value) = value { value } else { vec![value] };
-                        let res = if let Some(Node::LiteralInternal(s)) = body.get(0).cloned()
-                            && self.scope.borrow().internals.borrow().preprocess(s)
-                        {
-                            if !utils::is_instant(&body[body.len() - 1], &self.scope) {
-                                return err!(Syntax, format!("Invalid use of internal []{s}"));
-                            }
-                            body.remove(0);
-                            let right = self.exec_instant(Node::Group(body))?;
-                            self.scope
-                                .borrow()
-                                .internals
-                                .borrow()
-                                .exec_internal(s, right, None, &self.scope, &self.arena)?
-                                .ok_or_else(|| err!(Domain, "Could not run internal '[]{s}'."; ?))?
-                                .to_function()?
-                        } else {
-                            self.exec_train(body)?
-                        };
-                        map.insert_function(key, res)?;
+                        let body = if let Node::Group(value) = value { value } else { vec![value] };
+                        map.insert_function(key, self.exec_train(body)?)?;
                     }
                 }
                 Ok(map.into())
@@ -443,14 +424,17 @@ impl Exec {
             if self.right.is_none() {
                 return err!(Argument, format!("Missing argument for '[]{name}'."));
             }
-            let mut left = None;
             let right = self.right.take().unwrap();
+            let f = unsafe { it.get_function(name).clone() };
+            drop(it);
             if *i > 0 && utils::is_instant(&list[*i - 1], &self.scope) {
-                left = Some(self.exec_instant(take(&mut list[*i - 1]))?);
+                let left = self.exec_instant(take(&mut list[*i - 1]))?;
                 *i -= 1;
+                f.dyadic_call(&self.arena, &self.scope, left, right).map(Some)
+            } else {
+                let res = f.monadic_call(&self.arena, &self.scope, right);
+                if name == "extern" { res.map(|_| None) } else { res.map(|s| Some(s)) }
             }
-
-            it.exec_internal(name, right, left, &self.scope, &self.arena)
         }
     }
 
@@ -604,26 +588,9 @@ impl Exec {
             self.exec_instant_assignment(head, list)?;
         } else {
             // SAFETY: This is set as a `Node::Group` a few lines ago
-            let Node::Group(mut body) = group else { unsafe { unreachable_unchecked() } };
+            let Node::Group(body) = group else { unsafe { unreachable_unchecked() } };
             // Is it a preprocessed internal?
-            let res = if let Some(Node::LiteralInternal(s)) = body.get(0).cloned()
-                && self.scope.borrow().internals.borrow().preprocess(s)
-            {
-                if !utils::is_instant(&body[body.len() - 1], &self.scope) {
-                    return err!(Syntax, format!("Invalid use of internal []{s}"));
-                }
-                body.remove(0);
-                let right = self.exec_instant(Node::Group(body))?;
-                self.scope
-                    .borrow()
-                    .internals
-                    .borrow()
-                    .exec_internal(s, right, None, &self.scope, &self.arena)?
-                    .ok_or_else(|| err!(Domain, format!("Internal '[]{s}' not found."); ?))?
-                    .to_function()?
-            } else {
-                self.exec_train(body)?
-            };
+            let res = self.exec_train(body)?;
 
             if let Assignment::Literal(head) = head {
                 self.scope.borrow_mut().set_function(head, res);

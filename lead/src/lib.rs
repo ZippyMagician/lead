@@ -1,4 +1,5 @@
 pub mod exec;
+pub mod internals;
 pub mod lex;
 pub mod parse;
 pub mod scope;

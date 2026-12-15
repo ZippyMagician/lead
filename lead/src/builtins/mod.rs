@@ -32,26 +32,6 @@ macro_rules! define_syms {
                 }
             }
 
-            #[inline]
-            pub fn get_name(&self) -> &'static [u8] {
-                match &self {
-                    $(Self::$rep => $tok),*,
-                }
-            }
-
-            #[inline(always)]
-            pub fn def(&self) -> &'static $crate::function::Def {
-                use $crate::function::*;
-                match self {
-                    $(Self::$rep => {
-                        const FM: MonadImpl = _if!($am, $vm, MonadImpl, $monad);
-                        const FD: DyadImpl = _if!($ad, $vd, DyadImpl, $dyad);
-                        const D: Def = Def { m: (FM, $rm), d: (FD, $rd) };
-                        &D
-                    })*
-                }
-            }
-
             #[inline(always)]
             pub fn getfn(&self) -> $crate::function::Function {
                 match self {
@@ -62,7 +42,37 @@ macro_rules! define_syms {
             }
         }
 
-        pub const SYMBOLS: [&[u8]; _len!($($tok),*)] = [$($tok),*];
+        impl $crate::function::FunctionDef for Symbol {
+            #[inline(always)]
+            fn def(self) -> &'static $crate::function::Def {
+                use $crate::function::*;
+                static DEFS: [$crate::function::Def; LEN] = [
+                    $({
+                        const FM: MonadImpl = _if!($am, $vm, MonadImpl, $monad);
+                        const FD: DyadImpl = _if!($ad, $vd, DyadImpl, $dyad);
+                        const { Def { m: (FM, $rm), d: (FD, $rd) } }
+                    }),*
+                ];
+                unsafe { DEFS.get_unchecked(self as usize) }
+            }
+
+            #[inline]
+            fn get_name(&self) -> &'static [u8] {
+                match &self {
+                    $(Self::$rep => $tok),*,
+                }
+            }
+        }
+
+        impl Into<$crate::function::WrappedDef> for Symbol {
+            #[inline(always)]
+            fn into(self) -> $crate::function::WrappedDef {
+                $crate::function::WrappedDef::Symbol(self)
+            }
+        }
+
+        const LEN: usize = $crate::utils::_len!($($tok),*);
+        pub const SYMBOLS: [&[u8]; LEN] = [$($tok),*];
     }
 }
 

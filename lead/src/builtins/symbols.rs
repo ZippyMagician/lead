@@ -29,7 +29,7 @@ use ordered_float::{Float as OrderFloat, OrderedFloat};
 use smallvec::{SmallVec, smallvec};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(C)]
+#[repr(u8)]
 pub enum Symbol {
     /// `+`
     Plus,
