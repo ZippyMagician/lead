@@ -32,7 +32,7 @@ use smallvec::{SmallVec, smallvec};
 #[repr(u8)]
 pub enum Symbol {
     /// `+`
-    Plus,
+    Plus = 0,
     /// `+:`
     PlusColon,
     /// `-`

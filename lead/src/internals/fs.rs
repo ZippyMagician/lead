@@ -113,10 +113,10 @@ pub(crate) fn read_monad(a: List, _: &Opts) -> Status<List> {
 
 #[inline(always)]
 pub(crate) fn read_dyad(a: List, b: List, _: &Opts) -> Status<List> {
-    let Ok([size]) = b.listi() else {
+    let Ok([size]) = a.listi() else {
         return err!(Value, "Invalid buffer size provided to '[]Fs.read'");
     };
-    read_rest(&a, Some(*size as usize))
+    read_rest(&b, Some(*size as usize))
 }
 
 #[cfg(windows)]
@@ -155,7 +155,7 @@ fn read_rest(a: &List, size: Option<usize>) -> Status<List> {
             })?;
             Ok::<_, utils::error::Error>(Array::<u8>::new(rc, 1, smallvec::smallvec![v.len()]))
         }),
-        _ if matches!(a, List::String(_)) => {
+        _ if a.get_type() == b'C' => {
             let mut file = File::open(a.as_str()?)?;
             let v = utils::read_bytes(&mut file, size)?;
             let rc = build_rc(v.len(), |b| {

@@ -46,13 +46,17 @@ macro_rules! define_syms {
             #[inline(always)]
             fn def(self) -> &'static $crate::function::Def {
                 use $crate::function::*;
-                static DEFS: [$crate::function::Def; LEN] = [
+                static DEFS: [$crate::function::Def; LEN] = const {
+                    use std::mem::MaybeUninit;
+                    let mut slots: [MaybeUninit<Def>; LEN] = [const { MaybeUninit::uninit() }; LEN];
                     $({
+                        let i = Symbol::$rep as usize;
                         const FM: MonadImpl = _if!($am, $vm, MonadImpl, $monad);
                         const FD: DyadImpl = _if!($ad, $vd, DyadImpl, $dyad);
-                        const { Def { m: (FM, $rm), d: (FD, $rd) } }
-                    }),*
-                ];
+                        slots[i] = const { MaybeUninit::new(Def { m: (FM, $rm), d: (FD, $rd) }) };
+                    })*
+                    unsafe { std::mem::transmute(slots) }
+                };
                 unsafe { DEFS.get_unchecked(self as usize) }
             }
 

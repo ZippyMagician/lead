@@ -180,15 +180,15 @@ impl Internals {
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum FTable {
-    Time,
+    Time = 0,
     Import,
 
     #[cfg(feature = "file")]
     FsOpen,
     #[cfg(feature = "file")]
-    FsRead,
-    #[cfg(feature = "file")]
     FsClose,
+    #[cfg(feature = "file")]
+    FsRead,
 
     #[cfg(feature = "ffi")]
     FfiExtern,
@@ -211,17 +211,25 @@ macro_rules! impl_ftable {
             #[inline(always)]
             fn def(self) -> &'static Def {
                 use $crate::function::*;
-                static DEFS: [$crate::function::Def; const {
+                const N: usize = const {
                     let mut s = 0;
                     $($(#[cfg(feature = $feature)])? { s += 1; })*
                     s
-                }] = [
+                };
+                static DEFS: [$crate::function::Def; N] = const {
+                    use std::mem::MaybeUninit;
+                    let mut slots: [MaybeUninit<Def>; N] = [const { MaybeUninit::uninit() }; N];
                     $($(#[cfg(feature = $feature)])? {
-                        const FM: MonadImpl = MonadImpl::$tag($monad);
-                        const FD: DyadImpl = DyadImpl::$tag($dyad);
-                        const { Def { m: (FM, 99), d: (FD, [99, 99]) } }
-                    }),*
-                ];
+                        let i = FTable::$key as usize;
+                        slots[i] = const {
+                            MaybeUninit::new(Def { 
+                                m: (MonadImpl::$tag($monad), 99), 
+                                d: (DyadImpl::$tag($dyad), [99, 99]), 
+                            })
+                        };
+                    })*
+                    unsafe { std::mem::transmute(slots) }
+                };
                 unsafe { DEFS.get_unchecked(self as usize) }
             }
 
