@@ -10,7 +10,7 @@ use std::fmt::Write;
 use std::hint::assert_unchecked;
 use std::rc::Rc;
 
-use super::function::{Callable, Function, Rank};
+use super::function::{Callable, Function};
 use super::parse::{AccessorHead, Node};
 use super::scope::Scope;
 use super::types::Type;
@@ -72,14 +72,21 @@ pub fn is_instant(node: &Node<'_>, scope: &Scope) -> bool {
 }
 
 #[inline]
+pub fn generate_callable(nodes: Vec<Node<'_>>, scope: Scope, arity: u8) -> Rc<Callable> {
+    // SAFETY: All inputs are leaked by the Lexer, and all Nodes take slices from that input.
+    let n: Vec<Node<'static>> = unsafe { std::mem::transmute(nodes) };
+
+    let r = Default::default();
+    Rc::new(Callable { f: n.into(), r, s: scope, a: arity, o: None })
+}
+
+#[inline]
 pub fn generate_block(nodes: Vec<Node<'_>>, scope: Scope) -> Function {
     // SAFETY: All inputs are leaked by the Lexer, and all Nodes take slices from that input.
     let n: Vec<Node<'static>> = unsafe { std::mem::transmute(nodes) };
 
-    Function::Callable(
-        Rc::new(Callable { f: n.into(), rm: 99, rd: [99, 99], s: scope }),
-        Rank { m: 99, d: [99, 99] },
-    )
+    let r = Default::default();
+    Function::Callable(Rc::new(Callable { f: n.into(), r, s: scope, a: 0, o: None }), r)
 }
 
 #[cfg(all(feature = "file", unix))]
@@ -220,4 +227,3 @@ macro_rules! _len {
 }
 
 pub(crate) use _len;
-

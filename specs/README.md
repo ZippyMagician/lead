@@ -45,6 +45,16 @@ lead also supports block syntax, which can take one or two variables. The right 
 ```
 Additionally, blocks can recurse via the variable `v`, which refers to themselves. These can be used in any place any symbol or group could also be used.
 
+Finally, blocks can take operands, using two fully reserved literal names.
+```
+    atop: {{ xx yy y }}
+    = atop - 1 2 3
+_1
+_2
+_3
+```
+That is, `xx` is the left operand, and `yy` is the right.
+
 A trailing, unmatched `)` can denote a newline, while currently `--` is used to denote comments.
 
 lead supports a feature called **Tags**, which are marked with square brackets surrounding a single token. For instance:

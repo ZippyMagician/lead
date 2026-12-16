@@ -77,6 +77,16 @@ impl ScopeInternal {
         }
     }
 
+    pub fn op_arity(&self, name: &str) -> Option<u8> {
+        match self.env.get(name) {
+            Some(Type::Function(Function::Callable(c, _))) => match c.a {
+                0 => None,
+                a => Some(a),
+            },
+            _ => self.parent.as_ref()?.borrow().op_arity(name),
+        }
+    }
+
     pub fn get_mut(&mut self, name: &str) -> Status<&mut Type> {
         self.env
             .get_mut(name)

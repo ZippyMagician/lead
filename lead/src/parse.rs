@@ -4,16 +4,19 @@ use std::slice::Iter;
 
 use crate::builtins::operators::{self, Operator};
 use crate::builtins::symbols;
-use crate::function::Function;
+use crate::function::{Callable, Function};
 use crate::lex::{Token, TokenTag};
-use crate::scope::{Scope, ScopeInternal};
+use crate::scope::{Scope, ScopeInternal, mstat};
 use crate::types::list::{Array, List};
 use crate::types::scalar::{self, Boxed, Scalar};
 use crate::utils::error::{Status, err};
 use crate::utils::number::*;
-use crate::utils::{Arena, generate_block};
+use crate::utils::{Arena, generate_block, generate_callable};
+
+use rustc_hash::FxHashMap;
 
 #[derive(Clone)]
+#[repr(C, u8)]
 pub enum Assignment<'a> {
     Literal(&'a str),
     Accessor(AccessorHead<'a>, Vec<&'a str>),
@@ -23,12 +26,22 @@ pub enum Assignment<'a> {
 }
 
 #[derive(Clone, Copy)]
+#[repr(C, u8)]
 pub enum AccessorHead<'a> {
     Literal(&'a str),
     Internal(&'a str),
 }
 
+#[derive(Clone)]
+#[repr(C, u8)]
+pub enum OpHead<'a> {
+    Operator(Operator),
+    Callable(std::rc::Rc<Callable>),
+    Assigned(Assignment<'a>), // Never `Destruct`
+}
+
 #[derive(Clone, Default)]
+#[repr(C, u8)]
 pub enum Node<'a> {
     /// Primitive list of numerics
     Primitive(List),
@@ -48,13 +61,17 @@ pub enum Node<'a> {
     Accessor(AccessorHead<'a>, Vec<&'a str>),
     /// Any function
     Function(Function),
+    /// Block left operand (`xx`)
+    BlockOpL,
+    /// Block right operand (`yy`)
+    BlockOpR,
     /// Parenthesized group of nodes
     Group(Vec<Node<'a>>),
     /// Operator waiting to be passed arguments
-    MonadicOp(Operator),
-    DyadicOp(Operator),
+    MonadicOp(OpHead<'a>),
+    DyadicOp(OpHead<'a>),
     /// Full operator
-    Op(Operator, Box<Node<'a>>, Box<Option<Node<'a>>>),
+    Op(OpHead<'a>, Box<Node<'a>>, Box<Option<Node<'a>>>),
     /// Raw colon identifier
     Colon,
     /// Assignment
@@ -85,6 +102,8 @@ pub struct Parser<'a> {
     // State
     i: usize,
     upto_store: Vec<TokenTag>,
+    ops_store: FxHashMap<&'a str, u8>,
+    in_assign: bool,
     arena: Arena,
     scope: Scope,
 }
@@ -98,6 +117,8 @@ impl<'a> Parser<'a> {
             tokens: l.iter().peekable(),
             i: 0,
             upto_store: vec![],
+            ops_store: FxHashMap::default(),
+            in_assign: false,
             arena,
             scope,
         }
@@ -176,14 +197,18 @@ impl<'a> Parser<'a> {
                 let o = operators::Operator::get_operator(t.1).unwrap();
                 if v.len() > 0 {
                     Self::parse_nums(v, floats)
-                        .map(|t| Node::Two(Node::DyadicOp(o).into(), t.into()))
+                        .map(|t| Node::Two(Node::DyadicOp(OpHead::Operator(o)).into(), t.into()))
                 } else {
-                    Ok(Node::DyadicOp(o))
+                    Ok(Node::DyadicOp(OpHead::Operator(o)))
                 }
             }
             Operator => {
                 let o = operators::Operator::get_operator(t.1).unwrap();
-                if o.is_monadic() { Ok(Node::MonadicOp(o)) } else { Ok(Node::DyadicOp(o)) }
+                if o.is_monadic() {
+                    Ok(Node::MonadicOp(OpHead::Operator(o)))
+                } else {
+                    Ok(Node::DyadicOp(OpHead::Operator(o)))
+                }
             }
             Literal => self.maybe_accessor(AccessorHead::Literal(t.1)),
             Newline | CloseParen | Tab => Ok(Node::Line),
@@ -282,7 +307,7 @@ impl<'a> Parser<'a> {
                     self.consume_assign(v[0], false)?
                 } else {
                     // bare literal
-                    Node::Literal(v[0])
+                    self.handle_literal(Node::Literal(v[0]))?
                 }
                 .into(),
             ))
@@ -333,12 +358,36 @@ impl<'a> Parser<'a> {
                 }
                 self.i += 1;
             }
-            Ok(Node::Accessor(head, build))
+            self.handle_literal(Node::Accessor(head, build))
         } else {
+            // NOTE: `xx` and `yy` reserved for block ops
             match head {
-                AccessorHead::Literal(head) => Ok(Node::Literal(head)),
-                AccessorHead::Internal(head) => Ok(Node::LiteralInternal(head)),
+                AccessorHead::Literal(head) => self.handle_literal(Node::Literal(head)),
+                AccessorHead::Internal(head) => self.handle_literal(Node::LiteralInternal(head)),
             }
+        }
+    }
+
+    fn handle_literal(&mut self, head: Node<'a>) -> Status<Node<'a>> {
+        match head {
+            Node::Literal("xx") => Ok(Node::BlockOpL),
+            Node::Literal("yy") => Ok(Node::BlockOpR),
+            Node::Literal(l) => match self.op_arity(l) {
+                Some(1) => Ok(Node::MonadicOp(OpHead::Assigned(Assignment::Literal(l)))),
+                Some(2) => Ok(Node::DyadicOp(OpHead::Assigned(Assignment::Literal(l)))),
+                _ => Ok(Node::Literal(l)),
+            },
+            Node::LiteralInternal(l) => match self.op_arity_internal(l) {
+                Some(1) => Ok(Node::MonadicOp(OpHead::Assigned(Assignment::Internal(l)))),
+                Some(2) => Ok(Node::DyadicOp(OpHead::Assigned(Assignment::Internal(l)))),
+                _ => Ok(Node::LiteralInternal(l)),
+            },
+            Node::Accessor(head, body) => match self.op_arity_accessor(&head, &body) {
+                Some(1) => Ok(Node::MonadicOp(OpHead::Assigned(Assignment::Accessor(head, body)))),
+                Some(2) => Ok(Node::DyadicOp(OpHead::Assigned(Assignment::Accessor(head, body)))),
+                _ => Ok(Node::Accessor(head, body)),
+            },
+            node => Ok(node),
         }
     }
 
@@ -386,6 +435,63 @@ impl<'a> Parser<'a> {
         }
     }
 
+    #[inline]
+    fn block_op_arity(&self, body: &[Node<'a>]) -> Option<u8> {
+        match body {
+            [Node::MonadicOp(OpHead::Callable(_))] => Some(1),
+            [Node::DyadicOp(OpHead::Callable(_))] => Some(2),
+            [Node::Literal(l)] => self.op_arity(l),
+            [Node::LiteralInternal(l)] => self.op_arity_internal(l),
+            [Node::Accessor(head, rest)] => self.op_arity_accessor(head, rest),
+            _ => None,
+        }
+    }
+
+    fn op_arity(&self, name: &str) -> Option<u8> {
+        self.ops_store.get(name).copied().or_else(|| self.scope.borrow().op_arity(name))
+    }
+
+    fn op_arity_internal(&self, name: &str) -> Option<u8> {
+        self.scope
+            .borrow()
+            .internals
+            .borrow()
+            .op_arity(name)
+            .or_else(|| self.ops_store.get(format!("[]{name}").as_str()).copied())
+    }
+
+    fn op_arity_accessor(&self, head: &AccessorHead<'a>, body: &[&'a str]) -> Option<u8> {
+        let res: Option<u8> = {
+            if let Ok(Function::Callable(c, _)) = match head {
+                AccessorHead::Literal(l) => {
+                    let s = self.scope.borrow();
+                    let map = s.get(l).ok()?.to_map().ok()?;
+                    map.get_into(&body[0], &body[1..]).ok()?.clone().to_function()
+                }
+                AccessorHead::Internal(l) => {
+                    let s = self.scope.borrow();
+                    let it = s.internals.borrow();
+                    let map = it.get(l).ok()?.as_map().ok()?;
+                    map.get_into(&body[0], &body[1..]).ok()?.clone().to_function()
+                }
+            } {
+                if c.a > 0 { Some(c.a) } else { None }
+            } else {
+                None
+            }
+        };
+
+        res.or_else(|| {
+            use std::fmt::Write;
+            let mut s = String::new();
+            let _ = write!(&mut s, "{head}");
+            for item in body {
+                let _ = write!(&mut s, ".{item}");
+            }
+            self.ops_store.get(s.as_str()).copied()
+        })
+    }
+
     fn consume_primitive_string(&mut self, t: &'a str) -> Status<Node<'a>> {
         let mut strings = vec![t];
         while let Some((_, s)) = self.next_if(TokenTag::String) {
@@ -406,7 +512,25 @@ impl<'a> Parser<'a> {
     }
 
     fn consume_assign(&mut self, head: &'a str, is_internal: bool) -> Status<Node<'a>> {
-        let body = self.consume_upto_tag(TokenTag::Newline)?;
+        let mut in_assign = true;
+        std::mem::swap(&mut in_assign, &mut self.in_assign);
+        let mut body = self.consume_upto_tag(TokenTag::Newline)?;
+        std::mem::swap(&mut in_assign, &mut self.in_assign);
+
+        if let Some(a) = self.block_op_arity(&body) {
+            self.ops_store.insert(head, a);
+            match body.pop().unwrap() {
+                Node::MonadicOp(OpHead::Callable(c)) => {
+                    body.push(Node::Function(Function::Callable(c, Default::default())))
+                }
+                Node::DyadicOp(OpHead::Callable(c)) => {
+                    body.push(Node::Function(Function::Callable(c, Default::default())))
+                }
+                node => body.push(node),
+            }
+        } else {
+            self.ops_store.remove(head);
+        }
         Ok(Node::Assign {
             head: if is_internal { Assignment::Internal(head) } else { Assignment::Literal(head) },
             body,
@@ -414,7 +538,27 @@ impl<'a> Parser<'a> {
     }
 
     fn consume_assign_generic(&mut self, head: Assignment<'a>) -> Status<Node<'a>> {
-        let body = self.consume_upto_tag(TokenTag::Newline)?;
+        let mut in_assign = true;
+        std::mem::swap(&mut in_assign, &mut self.in_assign);
+        let mut body = self.consume_upto_tag(TokenTag::Newline)?;
+        std::mem::swap(&mut in_assign, &mut self.in_assign);
+
+        if let Some(a) = self.block_op_arity(&body) {
+            let s = &format!("{head}");
+            self.ops_store.insert(mstat(s), a);
+            match body.pop().unwrap() {
+                Node::MonadicOp(OpHead::Callable(c)) => {
+                    body.push(Node::Function(Function::Callable(c, Default::default())))
+                }
+                Node::DyadicOp(OpHead::Callable(c)) => {
+                    body.push(Node::Function(Function::Callable(c, Default::default())))
+                }
+                node => body.push(node),
+            }
+        } else {
+            let s = format!("{head}");
+            self.ops_store.remove(s.as_str());
+        }
         Ok(Node::Assign { head, body })
     }
 
@@ -476,7 +620,15 @@ impl<'a> Parser<'a> {
             self.tokens.next();
             self.i += 1;
         }
-        Ok(Node::Function(generate_block(nodes, child)))
+
+        if nodes.iter().find(|n| matches!(n, Node::BlockOpL | Node::BlockOpR)).is_some() {
+            match nodes.iter().find(|n| matches!(n, Node::BlockOpR)) {
+                Some(_) => Ok(Node::DyadicOp(OpHead::Callable(generate_callable(nodes, child, 2)))),
+                None => Ok(Node::MonadicOp(OpHead::Callable(generate_callable(nodes, child, 1)))),
+            }
+        } else {
+            Ok(Node::Function(generate_block(nodes, child)))
+        }
     }
 
     #[inline]
@@ -544,7 +696,9 @@ impl<'a> Parser<'a> {
             }
         }
         self.upto_store.pop();
-        self.second_pass()?;
+        if !self.in_assign || self.block_op_arity(&self.nodes).is_none() {
+            self.second_pass()?;
+        }
         std::mem::swap(&mut nodes, &mut self.nodes);
         Ok(nodes)
     }
@@ -618,7 +772,7 @@ impl<'a> Parser<'a> {
                     let mut last = self.nodes.remove(i - 1);
                     let mut next = self.nodes.remove(i);
                     // Swap dyadic operand arguments
-                    if let Node::MonadicOp(o) = next
+                    if let Node::MonadicOp(OpHead::Operator(o)) = next
                         && o.get_name() == b"`"
                     {
                         next = self.nodes.remove(i);
@@ -646,6 +800,16 @@ impl<'a> fmt::Display for AccessorHead<'a> {
         match self {
             Self::Literal(l) => write!(f, "{l}"),
             Self::Internal(l) => write!(f, "[]{l}"),
+        }
+    }
+}
+
+impl<'a> fmt::Display for OpHead<'a> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Operator(o) => write!(f, "{}", unsafe { str::from_utf8_unchecked(o.get_name()) }),
+            Self::Callable(c) => write!(f, "{c}"),
+            Self::Assigned(a) => write!(f, "{a}"),
         }
     }
 }
@@ -680,11 +844,13 @@ impl<'a> Debug for Node<'a> {
             Node::PrimitiveString(l) => write!(f, "{l:?}"),
             Node::PrimitiveBoxes(l) => write!(f, "{l:?}"),
             Node::Literal(l) => write!(f, "Lit({l})"),
+            Node::BlockOpL => write!(f, "Lit(xx)"),
+            Node::BlockOpR => write!(f, "Lit(yy)"),
             Node::LiteralInternal(l) => write!(f, "Internal([]{l})"),
             Node::Function(_) => write!(f, "Function"),
             Node::MonadicOp(_) => write!(f, "Adverb"),
             Node::DyadicOp(_) => write!(f, "Conjunction"),
-            Node::Op(o, l, r) => write!(f, "({l:?}) {o:?} ({r:?})"),
+            Node::Op(_, l, r) => write!(f, "({l:?}) Op ({r:?})"),
             Node::Line => write!(f, "NL"),
             Node::Tag(t) => write!(f, "[{t:?}]"),
             Node::Group(g) => write!(f, "({g:?})"),
@@ -725,20 +891,20 @@ impl<'a> Display for Node<'a> {
                 Ok(())
             },
             Node::Literal(s) => write!(f, "{s} "),
+            Node::BlockOpL => write!(f, "xx "),
+            Node::BlockOpR => write!(f, "yy "),
             Node::LiteralInternal(s) => write!(f, "[]{s} "),
             Node::Function(fc) => write!(f, "{fc}"),
-            Node::MonadicOp(o) => {
-                write!(f, "{}", unsafe { str::from_utf8_unchecked(o.get_name()) })
-            }
-            Node::DyadicOp(o) => write!(f, "{}", unsafe { str::from_utf8_unchecked(o.get_name()) }),
-            Node::Op(o, l, r) => unsafe {
+            Node::MonadicOp(o) => write!(f, "{o}"),
+            Node::DyadicOp(o) => write!(f, "{o}"),
+            Node::Op(o, l, r) => {
                 write!(f, "{l}")?;
-                write!(f, "{}", str::from_utf8_unchecked(o.get_name()))?;
+                write!(f, "{o}")?;
                 if let Some(r) = &**r {
                     write!(f, "{r}")?;
                 }
                 Ok(())
-            },
+            }
             Node::Line => write!(f, "\n"),
             Node::Tag(t) => write!(f, "[{}]", t.1),
             Node::Group(g) => {

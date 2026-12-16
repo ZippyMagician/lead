@@ -22,8 +22,8 @@ pub trait FunctionDef {
     fn get_name(&self) -> &'static [u8];
 }
 
-#[repr(C, u8)]
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(C, u8)]
 pub enum WrappedDef {
     Symbol(Symbol),
     Interpreter(FTable),
@@ -48,6 +48,7 @@ impl FunctionDef for WrappedDef {
 }
 
 #[derive(Clone, Copy, Debug)]
+#[repr(C, u8)]
 pub enum MonadImpl {
     Applied(fn(List, &Opts) -> Status<List>),
     AppliedGeneral(fn(Type, &Opts) -> Status<Type>),
@@ -56,6 +57,7 @@ pub enum MonadImpl {
 }
 
 #[derive(Clone, Copy, Debug)]
+#[repr(C, u8)]
 pub enum DyadImpl {
     Applied(fn(List, List, &Opts) -> Status<List>),
     AppliedGeneral(fn(Type, Type, &Opts) -> Status<Type>),
@@ -64,18 +66,21 @@ pub enum DyadImpl {
 }
 
 #[derive(Clone, Copy, Debug)]
+#[repr(C)]
 pub struct Def {
     pub m: (MonadImpl, u8),
     pub d: (DyadImpl, [u8; 2]),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(C)]
 pub struct Rank {
     pub m: u8,
     pub d: [u8; 2],
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(C)]
 pub struct Builtin {
     pub r: Rank,
     pub s: WrappedDef,
@@ -195,19 +200,28 @@ impl Builtin {
 }
 
 #[derive(Clone)]
+#[repr(C)]
 pub struct Derived {
-    pub rm: u8,
-    pub rd: [u8; 2],
+    pub r: Rank,
     pub w: bool,
     pub f: Rc<dyn Fn(Type, Option<Type>, &Opts) -> Status<Type>>,
 }
 
 #[derive(Clone)]
+#[repr(C)]
+pub struct Operands {
+    pub l: Type,         // left
+    pub r: Option<Type>, // right
+}
+
+#[derive(Clone)]
+#[repr(C)]
 pub struct Callable {
-    pub rm: u8,
-    pub rd: [u8; 2],
+    pub r: Rank,
     pub f: Rc<[crate::parse::Node<'static>]>,
     pub s: Scope,
+    pub a: u8,
+    pub o: Option<Rc<Operands>>,
 }
 
 impl Derived {
@@ -218,8 +232,8 @@ impl Derived {
                 let o = Function::build_opts(r.m, r.d, ar, s);
                 (self.f)(a, None, &o)
             }
-            true if r.m == self.rm => {
-                let o = Function::build_opts(self.rm, self.rd, ar, s);
+            true if r.m == self.r.m => {
+                let o = Function::build_opts(self.r.m, self.r.d, ar, s);
                 (self.f)(a, None, &o)
             }
             true => self.wrapped_monadic_call(ar, s, r, a),
@@ -246,8 +260,8 @@ impl Derived {
                 let o = Function::build_opts(r.m, r.d, ar, s);
                 (self.f)(a, Some(b), &o)
             }
-            true if r.d == self.rd => {
-                let o = Function::build_opts(self.rm, self.rd, ar, s);
+            true if r.d == self.r.d => {
+                let o = Function::build_opts(self.r.m, self.r.d, ar, s);
                 (self.f)(a, Some(b), &o)
             }
             true => self.wrapped_dyadic_call(ar, s, r, a, b),
@@ -275,6 +289,13 @@ impl Derived {
 }
 
 impl Callable {
+    pub fn bind(self: &Rc<Self>, l: Type, r: Option<Type>) -> Function {
+        let mut c = (**self).clone();
+        c.o = Some(Rc::new(Operands { l, r }));
+        let r = Rank { m: c.r.m, d: c.r.d };
+        Function::Callable(Rc::new(c), r)
+    }
+
     #[inline(never)]
     pub fn monadic_callr(self: &Rc<Self>, ar: &Arena, _: &Scope, r: Rank, a: Type) -> Status<Type> {
         let guard = Guard::open(&self.s);
@@ -369,8 +390,7 @@ impl Function {
             Rc::new(Derived {
                 f: Rc::new(move |_, _, _| Ok(l.clone())),
                 w: true,
-                rm: 99,
-                rd: [99, 99],
+                r: Rank { m: 99, d: [99, 99] },
             }),
             Rank { m: 99, d: [99, 99] },
         )
@@ -477,6 +497,22 @@ impl Debug for Function {
     }
 }
 
+impl Display for Callable {
+    #[cfg(feature = "fmt-functions")]
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{{{{ ")?;
+        for n in self.f.iter() {
+            write!(f, "{n}")?;
+        }
+        write!(f, " }}}}")
+    }
+
+    #[cfg(not(feature = "fmt-functions"))]
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{{{{ ... }}}}")
+    }
+}
+
 impl Display for Function {
     #[cfg(feature = "fmt-functions")]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -485,13 +521,7 @@ impl Display for Function {
                 write!(f, "{}", unsafe { str::from_utf8_unchecked(b.s.get_name()) })
             }
             Self::Derived(_, _) => write!(f, "{{{{ ... }}}}"),
-            Self::Callable(c, _) => {
-                write!(f, "{{{{ ")?;
-                for n in c.f.iter() {
-                    write!(f, "{n}")?;
-                }
-                write!(f, " }}}}")
-            }
+            Self::Callable(c, _) => write!(f, "{c}"),
         }
     }
 
@@ -526,9 +556,8 @@ macro_rules! function {
         $crate::function::Function::Derived(::std::rc::Rc::new($crate::function::Derived {
             f: ::std::rc::Rc::new($f),
             w: true,
-            rm: 99,
-            rd: [99, 99],
-        }), $crate::function::Rank { m: 99, d: [99, 99] })
+            r: Default::default(),
+        }), Default::default())
     };
 
     ($rm:expr, $rd:expr, $f:expr) => {{
@@ -551,10 +580,17 @@ macro_rules! function {
         $crate::function::Function::Derived(::std::rc::Rc::new($crate::function::Derived {
             f: ::std::rc::Rc::new($f),
             w: false,
-            rm: $rm,
-            rd: $rd,
+            r: $crate::function::Rank { m: $rm, d: $rd },
         }), $crate::function::Rank { m: $rm, d: $rd })
     }};
 }
 
 pub(crate) use function;
+
+impl Default for Rank {
+    #[inline]
+    fn default() -> Rank {
+        Rank { m: 99, d: [99, 99] }
+    }
+}
+

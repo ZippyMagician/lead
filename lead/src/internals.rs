@@ -96,6 +96,18 @@ impl Internals {
             .ok_or_else(|| err!(Scope, format!("Could not find {name:?} in scope."); ?))
     }
 
+    #[inline]
+    pub(crate) fn op_arity(&self, name: &str) -> Option<u8> {
+        match self.map.get(name) {
+            Some(Type::Function(Function::Callable(c, _))) => match c.a {
+                0 => None,
+                a => Some(a),
+            },
+            _ => None,
+        }
+    }
+
+
     // SAFETY: Assumes called checks ahead of time if it is instant
     #[inline]
     pub(crate) unsafe fn get_function(&self, name: &str) -> &Function {

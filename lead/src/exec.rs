@@ -2,9 +2,8 @@ use std::hint::unreachable_unchecked;
 use std::mem::take;
 use std::rc::Rc;
 
-use crate::builtins::operators::Operator;
 use crate::function::{Callable, Function, Rank, function};
-use crate::parse::{AccessorHead, Assignment, Node};
+use crate::parse::{AccessorHead, Assignment, Node, OpHead};
 use crate::scope::Scope;
 use crate::types::Type;
 use crate::types::list::List;
@@ -127,6 +126,28 @@ impl Exec {
                 LiteralInternal(l) => self.right = self.exec_internal(l, line, &mut i)?,
                 Tag(t) => self.exec_tag(t, line, &mut i)?,
                 Function(f) => self.right = Some(self.exec_function(&f, line, &mut i)?),
+                BlockOpL if let Some((c, _)) = self.reference.as_ref() => {
+                    let t = c.o.as_ref().unwrap().as_ref().l.clone();
+                    self.right = Some(if t.is_function() {
+                        let f = unsafe { t.as_function_unchecked() };
+                        self.exec_function(f, line, &mut i)?
+                    } else {
+                        t
+                    });
+                }
+                BlockOpL => return err!(Domain, "Use of reserved keyword 'xx'."),
+                BlockOpR if let Some((c, _)) = self.reference.as_ref() => {
+                    let Some(t) = c.o.as_ref().unwrap().as_ref().r.clone() else {
+                        return err!(Domain, "Use of reserved keyword 'yy'.");
+                    };
+                    self.right = Some(if t.is_function() {
+                        let f = unsafe { t.as_function_unchecked() };
+                        self.exec_function(f, line, &mut i)?
+                    } else {
+                        t
+                    });
+                }
+                BlockOpR => return err!(Domain, "Use of reserved keyword 'yy'."),
                 Op(o, l, r) => {
                     let op = self.exec_operator(o, *l, *r)?;
                     self.right = Some(self.exec_function(&op, line, &mut i)?);
@@ -460,14 +481,86 @@ impl Exec {
 
     #[inline]
     fn exec_operator<'a>(
-        &mut self, o: Operator, l: Node<'a>, r: Option<Node<'a>>,
+        &mut self, o: OpHead, l: Node<'a>, r: Option<Node<'a>>,
     ) -> Status<Function> {
-        o.getop(
-            self.maybe_instant(l)?,
-            r.map_or(Ok(None), |n| self.maybe_instant(n).map(Some))?,
-            &self.arena,
-            &self.scope,
-        )
+        match o {
+            OpHead::Operator(o) => o.getop(
+                self.maybe_instant(l)?,
+                r.map_or(Ok(None), |n| self.maybe_instant(n).map(Some))?,
+                &self.arena,
+                &self.scope,
+            ),
+            OpHead::Callable(c) => Ok(c.bind(
+                self.maybe_instant(l)?,
+                r.map_or(Ok(None), |n| self.maybe_instant(n).map(Some))?,
+            )),
+            OpHead::Assigned(Assignment::Literal(lit)) => {
+                let Ok(Type::Function(Function::Callable(c, _))) = self.scope.borrow().get(lit)
+                else {
+                    return err!(Internal, "Interpreter bug @ exec.rs, Exec::exec_operator.");
+                };
+                Ok(c.bind(
+                    self.maybe_instant(l)?,
+                    r.map_or(Ok(None), |n| self.maybe_instant(n).map(Some))?,
+                ))
+            }
+            OpHead::Assigned(Assignment::Internal(i)) => {
+                let s = self.scope.borrow();
+                let it = s.internals.borrow();
+                let Ok(Type::Function(Function::Callable(c, _))) = it.get(i) else {
+                    return err!(Internal, "Interpreter bug @ exec.rs, Exec::exec_operator.");
+                };
+                let c = c.clone();
+                drop(it);
+                drop(s);
+                Ok(c.bind(
+                    self.maybe_instant(l)?,
+                    r.map_or(Ok(None), |n| self.maybe_instant(n).map(Some))?,
+                ))
+            }
+            OpHead::Assigned(Assignment::Accessor(head, body)) => {
+                let s = self.scope.borrow();
+                match head {
+                    AccessorHead::Literal(lit) => {
+                        let map = s.get(lit)?.to_map()?;
+                        let Ok(Type::Function(Function::Callable(c, _))) =
+                            map.get_into(&body[0], &body[1..])
+                        else {
+                            return err!(
+                                Internal,
+                                "Interpreter bug @ exec.rs, Exec::exec_operator."
+                            );
+                        };
+                        let c = c.clone();
+                        drop(s);
+                        Ok(c.bind(
+                            self.maybe_instant(l)?,
+                            r.map_or(Ok(None), |n| self.maybe_instant(n).map(Some))?,
+                        ))
+                    }
+                    AccessorHead::Internal(i) => {
+                        let it = s.internals.borrow();
+                        let map = it.get(i)?.as_map()?;
+                        let Ok(Type::Function(Function::Callable(c, _))) =
+                            map.get_into(&body[0], &body[1..])
+                        else {
+                            return err!(
+                                Internal,
+                                "Interpreter bug @ exec.rs, Exec::exec_operator."
+                            );
+                        };
+                        let c = c.clone();
+                        drop(it);
+                        drop(s);
+                        Ok(c.bind(
+                            self.maybe_instant(l)?,
+                            r.map_or(Ok(None), |n| self.maybe_instant(n).map(Some))?,
+                        ))
+                    }
+                }
+            }
+            _ => unreachable!(),
+        }
     }
 
     #[inline]
@@ -520,6 +613,18 @@ impl Exec {
                 } else {
                     f = self.scope.borrow().get(n)?.to_function()?;
                 }
+            } else if matches!(n, Node::BlockOpL) {
+                let (v, _) = self
+                    .reference
+                    .as_ref()
+                    .ok_or_else(|| err!(Domain, "Use of reserved keyword 'xx'."; ?))?;
+                f = v.o.as_ref().unwrap().l.clone().to_function()?;
+            } else if matches!(n, Node::BlockOpR) {
+                let (v, _) = self
+                    .reference
+                    .as_ref()
+                    .ok_or_else(|| err!(Domain, "Use of reserved keyword 'yy'."; ?))?;
+                f = v.o.as_ref().unwrap().r.clone().unwrap().to_function()?;
             } else if let Node::LiteralInternal(s) = n {
                 f = self.scope.borrow().internals.borrow().get(s)?.clone().to_function()?;
             } else if let Node::Group(g) = n {
@@ -718,11 +823,23 @@ impl Exec {
         } else if let Node::Literal(name) = node {
             if self.block && name == "v" {
                 let (v, r) = self.reference.as_ref().unwrap();
-                return Ok(Type::Function(Function::Callable(v.clone(), *r)));
+                Ok(Type::Function(Function::Callable(v.clone(), *r)))
+            } else {
+                let t = self.scope.borrow().get(name)?;
+                Ok(t)
             }
-
-            let t = self.scope.borrow().get(name)?;
-            Ok(t)
+        } else if matches!(node, Node::BlockOpL) {
+            let (v, _) = self
+                .reference
+                .as_ref()
+                .ok_or_else(|| err!(Domain, "Use of reserved keyword 'xx'."; ?))?;
+            Ok(v.o.as_ref().unwrap().l.clone())
+        } else if matches!(node, Node::BlockOpR) {
+            let (v, _) = self
+                .reference
+                .as_ref()
+                .ok_or_else(|| err!(Domain, "Use of reserved keyword 'yy'."; ?))?;
+            Ok(v.o.as_ref().unwrap().r.clone().unwrap())
         } else if let Node::LiteralInternal(name) = node {
             let t = self.scope.borrow().internals.borrow().get(name)?.clone();
             Ok(t)
@@ -737,6 +854,9 @@ impl Exec {
             let map = it.get(head)?.as_map()?;
             let t = map.get_into(&body[0], &body[1..])?.clone();
             Ok(t)
+        } else if matches!(node, Node::Line) {
+            // This can happen if dyadic op. only has left operand @ EOL/F..
+            err!(Syntax, "Missing operator parameter.")
         } else {
             err!(Syntax, "Unsupported node provided to operator")
         }
