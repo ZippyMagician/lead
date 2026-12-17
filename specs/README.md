@@ -8,7 +8,11 @@ WIP general documentation + specs for lead and it's differences with `ayr`.
 * [Trains](#trains)
 * [Symbols](#symbols)
 * [Binders](#binders)
-* [Library builtins](#library-builtins)
+s* [Library builtins](#library-builtins)
+[]import 'op'.
+
+soperator block that triggers this behavior is placed in this file (in the nanoseconds for literals, for example sIf importing `op`, note that the parsing step will become *marginally* slower for accessing items from the environment. Although the difference
+is slight, it does exist, thus any 
 * [FFI](#ffi)
 * [Internals](#internals)
 
@@ -300,7 +304,11 @@ TODO. Some basic standard library features are provided by me, and baked into th
     []import 'std'
     []import 'math'
     []import 'str'
-As I think of useful features, I'll throw them in. Some of the current functions will probably become symbols
+    []import 'ops'
+As I think of useful features, I'll throw them in. Some of the current functions will probably become symbols.
+
+If importing `ops`, note that the parsing step will become *marginally* slower for accessing items from the environment. Although the difference
+is slight (in the ns for literals, for example), it does exist, thus any operator block that triggers this behavior is placed in this file.
 
 ## FFI
 lead supports a rudimentary FFI interop with C. Link C files with the provided `ffi/liblead.h`. For example,

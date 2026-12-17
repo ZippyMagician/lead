@@ -1186,3 +1186,10 @@ fn is_it_fucked() {
     assert_eq!(offset_of!(Repr, e), base + offset_of!(Array<u8>, dt) + offset_of!(Scalars<u8>, e));
     assert!(size_of::<Repr>() <= size_of::<List>());
 }
+
+#[test]
+fn list_rs_size() {
+    use std::mem::size_of;
+    println!("size_of List  == {}", size_of::<List>());
+    println!("size_of Array == {}", size_of::<Array<u8>>());
+}

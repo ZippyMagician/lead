@@ -1,6 +1,8 @@
 # lead
 Redesign + rewrite of `ayr`, a toy array language intended for code golfing. The rewrite takes a more general purpose approach, although most of the symbols will be lifted from the previous version.
 
+See [the specs](./specs/README.md) for a more detailed guide on the language.
+
 ## Building
 Clone the repository to a local location. Run
 ```sh
@@ -10,7 +12,7 @@ Use
 ```
 cargo install --path lead-cli --features ffi
 ```
-to compile with the supporting FFI linking internals `[]extern` and `[]link`.
+to compile with the supporting FFI linking internals `[]extern`, `[]link`, and `[]foreign`.
 
 In order to drop the syntax highlighting/readline support in the CLI, use
 ```
@@ -23,16 +25,29 @@ RUSTFLAGS='--cfg=getrandom_backend="wasm_js"' cargo build --package lead-wasm --
 wasm-bindgen --out-dir ./docs/pkg ./target/wasm32-unknown-unknown/release-wasm/lead_wasm.wasm --target web
 ```
 to build the files into the `./docs` directory
-### Syntax (tentative)
+## Performance
+Unlike the original Javascript (and then Typescript) implementations, this rewrite is far more reasonable in terms of performance. It's still not bleeding edge,
+and the interpreter is single-threaded, but it is mostly on the higher end of what you'd expect.. at least usually.
+### Syntax
+The core syntax is still the same as `ayr`, so it is very reminiscent of J or K (at least in terms of being ascii). However, there are some differences:
+- Literals can have unicode names
+- Blocks have `xx` and `yy` for function arguments, and can recurse with `v`
+- Basic assignment destructuring exists
+- Maps exist
+- etc.
 ```
-[~] 2 * ~e9    -- Don't print
-mean: +/%#     -- Define literal
-mean ~25       -- Mean 1..=25
-'hello world'  -- String
-map: [:]{ a: 'first'; b: 'second' }
-map.a        -- 'first'
-map.('b')    -- 'second'
-[]I          -- STDIN?
+fib: {{ > (+/,>)".y ] 1 }}
+gcd:{{
+    (*/0=y): +x
+    y v y|x
+}}
+mkC2: (,=) #`&:,: 2_ $ ,\@~/&$
+
+_filter: {{ y # yy" y }}
+(10>:) _filter 7 + ~5
+
+map: [:] { first: 1; second: 2 }
+map.second
 ```
 
 ### TODO
@@ -42,10 +57,26 @@ map.('b')    -- 'second'
 - [x] Recursive blocks via `v`
 - [x] Port symbols + operators from typescript impl
 - [ ] Port symbols + operators from original impl
-- [x] Support maps in some functions?
+    - Need to look at `/:`, `\\:`, `;.`, `@.`, `[.`, `].`, `?.`, `?:`, `{:`, `{.`, `}:` mainly
+- [x] Support maps in some functions
 - [x] Maps
 - [ ] Support variadic accessors?
 - [x] Accessors
 - [x] FFI to general C ABI
 - [ ] More internal capabilities
+    - [x] Filesystem
+    - [x] Some control over indexing/ranges
+    - [x] FFI
+    - [ ] Audio?
+    - etc.
 
+### Dependencies
+To keep track
+##### `lead`
+- `ordered_float`: provides a wrapped type for proper ordering, so I don't have to do it myself (:p)
+- `rustc_hash`: provides `FxHashBuilder` for maps, which is more performant, albeit not cryptographically secure. Only used for the environment literals.
+- `smallvec`: rank located on the stack for 1-2 dimensional arrays, which is pretty standard
+- `typed-arena`: nice simple arena allocator that the `Heap` type wraps for collecting + freeing boxes
+##### `lead-cli`
+- `mimalloc`: faster allocation algorithm then the default
+- `rustyline`: provides a wrapper around readline features
