@@ -182,6 +182,11 @@ impl<'a> Lexer<'a> {
             } else {
                 self.consume_lit(chr, start)
             }
+        } else if chr == '_'
+            && let Some((_, c)) = self.chars.peek()
+            && Self::valid_lit_chr(*c)
+        {
+            self.consume_lit(chr, start)
         } else {
             self.consume_number(chr, start)
         }
