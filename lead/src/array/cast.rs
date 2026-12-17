@@ -19,23 +19,39 @@ impl<T: Scalar> Array<T>
 where
     Array<T>: Castable,
 {
+    // SAFETY: Caller must ensure tag and type match
+    pub unsafe fn to_cast_const<U: Scalar, const TAG: u8>(self) -> Status<Array<U>> {
+        match TAG {
+            b'I' if const { T::TYPE == b'I' } => unsafe { Ok(self.treat_as()) },
+            b'I' => unsafe { Ok(self.cast_i64()?.treat_as()) },
+            b'F' if const { T::TYPE == b'F' } => unsafe { Ok(self.treat_as()) },
+            b'F' => unsafe { Ok(self.cast_f64()?.treat_as()) },
+            b'C' if const { T::TYPE == b'C' } => unsafe { Ok(self.treat_as()) },
+            b'C' => unsafe { Ok(self.cast_char()?.treat_as()) },
+            b'B' if const { T::TYPE == b'B' } => unsafe { Ok(self.treat_as()) },
+            b'B' => unsafe { Ok(self.cast_bool()?.treat_as()) },
+            b'X' => err!(Box),
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+
     #[inline]
     pub fn to_cast(self, tag: u8) -> Status<List> {
         let res = match tag {
             b'I' => match self {
-                _ if T::get_type() == tag => T::wrap(self),
+                _ if T::TYPE == tag => T::wrap(self),
                 _ => List::Integers(self.cast_i64()?),
             },
             b'F' => match self {
-                _ if T::get_type() == tag => T::wrap(self),
+                _ if T::TYPE == tag => T::wrap(self),
                 _ => List::Doubles(self.cast_f64()?),
             },
             b'C' => match self {
-                _ if T::get_type() == tag => T::wrap(self),
+                _ if T::TYPE == tag => T::wrap(self),
                 _ => List::String(self.cast_char()?),
             },
             b'B' => match self {
-                _ if T::get_type() == tag => T::wrap(self),
+                _ if T::TYPE == tag => T::wrap(self),
                 _ => List::Booleans(self.cast_bool()?),
             },
             _ => {
@@ -58,7 +74,7 @@ where
 
     #[inline]
     pub fn box_elems(self, arena: &Arena) -> Status<Array<Boxed>> {
-        match T::get_type() {
+        match T::TYPE {
             #[cfg(target_pointer_width = "64")]
             b'I' => unsafe {
                 let mut a: Array<Boxed> = std::mem::transmute(self);

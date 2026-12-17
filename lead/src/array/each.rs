@@ -188,61 +188,7 @@ pub fn reduce(f: &Function, a: Type, o: &Opts) -> Status<Type> {
 }
 
 #[inline]
-pub fn reduce_op(dims: usize, a: List, f: impl Fn(List, List) -> Status<List>) -> Status<Type> {
-    if a.get_type() == b'F' {
-        let mut items = a.ranked(dims)?.into_iter();
-        let mut acc = items.next().unwrap();
-        for item in items {
-            unsafe {
-                std::hint::assert_unchecked(acc.get_type() == b'F');
-                std::hint::assert_unchecked(item.get_type() == b'F');
-            }
-            acc = f(acc, item)?;
-        }
-
-        Ok(Type::List(acc))
-    } else if a.get_type() == b'I' {
-        let mut items = a.ranked(dims)?.into_iter();
-        let mut acc = items.next().unwrap();
-        for item in items {
-            unsafe {
-                std::hint::assert_unchecked(acc.get_type() == b'I');
-                std::hint::assert_unchecked(item.get_type() == b'I');
-            }
-            acc = f(acc, item)?;
-        }
-
-        Ok(Type::List(acc))
-    } else if a.get_type() == b'C' {
-        let mut items = a.ranked(dims)?.into_iter();
-        let mut acc = items.next().unwrap();
-        for item in items {
-            unsafe {
-                std::hint::assert_unchecked(acc.get_type() == b'C');
-                std::hint::assert_unchecked(item.get_type() == b'C');
-            }
-            acc = f(acc, item)?;
-        }
-
-        Ok(Type::List(acc))
-    } else {
-        err!(Box)
-    }
-}
-
-#[inline]
-pub fn reduce_op_ints(a: List, f: impl Fn(i64, i64) -> i64) -> List {
-    let ints = unsafe { a.listi_unchecked() };
-    let mut acc = ints[0];
-
-    for &i in ints.iter().skip(1) {
-        acc = f(acc, i);
-    }
-    Array::scalar(acc)
-}
-
-#[inline]
-pub fn reduce_op_bools(a: List, f: impl Fn(bool, bool) -> bool, c: impl Fn(bool) -> bool) -> List {
+pub(crate) fn reduce_op_bools(a: List, f: impl Fn(bool, bool) -> bool, c: impl Fn(bool) -> bool) -> List {
     let bools = unsafe { a.listb_unchecked() };
     let mut acc = bools[0];
 
@@ -256,7 +202,7 @@ pub fn reduce_op_bools(a: List, f: impl Fn(bool, bool) -> bool, c: impl Fn(bool)
 }
 
 #[inline(always)]
-pub fn reduce_groups(f: &Function, a: Type, b: Type, o: &Opts) -> Status<Type> {
+pub(crate) fn reduce_groups(f: &Function, a: Type, b: Type, o: &Opts) -> Status<Type> {
     if a.is_empty() {
         std::hint::cold_path();
         return Ok(b);

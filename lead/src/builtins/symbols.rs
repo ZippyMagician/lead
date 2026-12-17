@@ -684,9 +684,9 @@ pub(super) fn binom(a: Type, b: Type, o: &Opts) -> Status<Type> {
                 return err!(Domain, "'!' keys and values must match in length.");
             }
             for (a, b) in a.list().iter().zip(b.list()) {
-                let key = a.unbox().to_string();
+                let key = a.unbox().as_list()?.as_str()?;
                 let value = b.unbox();
-                map.insert(&key, value.clone());
+                map.insert(key, value.clone());
             }
             Ok(Type::Map(map))
         }
@@ -769,7 +769,7 @@ pub(super) fn min(a: List, b: List, o: &Opts) -> Status<List> {
 pub(crate) fn unbox(a: Type, o: &Opts) -> Status<Type> {
     let mut a = a.to_list()?;
     if a.get_type() == b'X' && a.is_scalar() {
-        let f = &unsafe { a.listx_unchecked()[0] };
+        let f = unsafe { a.listx_unchecked().get_unchecked(0) };
         Ok(unsafe { f.get() })
     } else if a.is_empty() {
         cold_path();
@@ -1771,7 +1771,8 @@ pub(crate) fn decbin(a: List, o: &Opts) -> Status<List> {
     let size = a.len() / a.rank()[0];
     let rc = match a.get_type() {
         b'I' | b'F' => unsafe {
-            let runs = a.to_cast(b'I').unwrap().arrayi_unchecked();
+            // SAFETY: `i64` and `b'I'` match, ints and floats always succeed in this cast.
+            let runs = a.to_cast_const::<i64, b'I'>().unwrap_unchecked();
             build_rc(runs.len(), |v| {
                 for_1!(runs; [digits, _r] {
                     v.push(digits.iter().fold(0i64, |acc, &d| acc * 2 + d));
@@ -1780,7 +1781,8 @@ pub(crate) fn decbin(a: List, o: &Opts) -> Status<List> {
             })?
         },
         b'B' | b'C' => unsafe {
-            let runs = a.to_cast(b'B').unwrap().arrayb_unchecked();
+            // SAFETY: See above, same logic
+            let runs = a.to_cast_const::<bool, b'B'>().unwrap_unchecked();
             build_rc(size, |v| {
                 for_1!(runs; [digits, _r] {
                     v.push(digits.iter().fold(0i64, |acc, &d| acc * 2 + d as u8 as i64));
@@ -1810,15 +1812,15 @@ pub(crate) fn decode(mut a: List, mut b: List, o: &Opts) -> Status<List> {
     // as long as repeated calls are avoided, which is normal for an
     // array language anyways
     if a.get_type() == b'F' && b.get_type() != b'F' {
-        b = b.to_cast(b'F')?;
+        b = Doubles(unsafe { b.to_cast_const::<OrderedFloat<f64>, b'F'>()? });
     } else if b.get_type() == b'F' && a.get_type() != b'F' {
-        a = a.to_cast(b'F')?;
+        a = Doubles(unsafe { a.to_cast_const::<OrderedFloat<f64>, b'F'>()? });
     } else if a.get_type() != b'F' {
         if a.get_type() != b'I' {
-            a = a.to_cast(b'I')?;
+            a = Integers(unsafe { a.to_cast_const::<i64, b'I'>()? });
         }
         if b.get_type() != b'F' {
-            b = b.to_cast(b'I')?;
+            b = Integers(unsafe { b.to_cast_const::<i64, b'I'>()? });
         }
     }
 

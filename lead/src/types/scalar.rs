@@ -1,19 +1,16 @@
-#![allow(unused)]
 use std::borrow::Cow;
 use std::boxed::Box;
 use std::cmp::PartialEq;
 use std::fmt::{self, Debug, Display};
 use std::hash::Hash;
-use std::hint::{/*cold_path,*/ unreachable_unchecked};
 use std::ops::*;
-use std::rc::Rc;
 
 use super::Type;
 use super::list::{Array, List};
-use crate::utils::error::{Error, Status, err};
+use crate::utils::error::{Status, err};
 use crate::utils::{Arena, display_boxed, fmt_float, fmt_num};
 
-use num_traits::{AsPrimitive, Zero};
+use num_traits::AsPrimitive;
 use ordered_float::OrderedFloat;
 use typed_arena;
 
@@ -22,13 +19,14 @@ use typed_arena;
 pub trait Scalar:
     Display + PartialEq + PartialOrd + Eq + Ord + Clone + Copy + Hash + Default
 {
+    const TYPE: u8;
+
     fn size(&self) -> usize;
     fn get_type() -> u8;
     fn wrap(s: Array<Self>) -> List;
 
     fn fmt_lead(&self) -> Cow<'static, str>;
 
-    fn cast_to<T: Scalar>(v: Rc<Self>, l: usize) -> Status<Rc<T>>;
     fn to_num(&self) -> Status<i64>;
     fn to_float(&self) -> Status<OrderedFloat<f64>>;
     fn to_bool(&self) -> Status<bool>;
@@ -39,6 +37,8 @@ pub trait Scalar:
 }
 
 impl Scalar for i64 {
+    const TYPE: u8 = b'I';
+
     #[inline(always)]
     fn size(&self) -> usize {
         std::mem::size_of::<i64>()
@@ -46,11 +46,7 @@ impl Scalar for i64 {
 
     #[inline(always)]
     fn get_type() -> u8 {
-        b'I'
-    }
-
-    fn cast_to<T: Scalar>(v: Rc<i64>, l: usize) -> Status<Rc<T>> {
-        todo!("i64::cast_to")
+        Self::TYPE
     }
 
     #[inline(always)]
@@ -95,6 +91,8 @@ impl Scalar for i64 {
 }
 
 impl Scalar for OrderedFloat<f64> {
+    const TYPE: u8 = b'F';
+
     #[inline(always)]
     fn size(&self) -> usize {
         std::mem::size_of::<f64>()
@@ -102,11 +100,7 @@ impl Scalar for OrderedFloat<f64> {
 
     #[inline(always)]
     fn get_type() -> u8 {
-        b'F'
-    }
-
-    fn cast_to<T: Scalar>(v: Rc<OrderedFloat<f64>>, l: usize) -> Status<Rc<T>> {
-        todo!("f64::cast_to")
+        Self::TYPE
     }
 
     #[inline(always)]
@@ -156,6 +150,8 @@ impl Scalar for OrderedFloat<f64> {
 }
 
 impl Scalar for bool {
+    const TYPE: u8 = b'B';
+
     #[inline(always)]
     fn size(&self) -> usize {
         std::mem::size_of::<bool>()
@@ -163,11 +159,7 @@ impl Scalar for bool {
 
     #[inline(always)]
     fn get_type() -> u8 {
-        b'B'
-    }
-
-    fn cast_to<T: Scalar>(v: Rc<bool>, l: usize) -> Status<Rc<T>> {
-        todo!("bool::cast_to")
+        Self::TYPE
     }
 
     #[inline(always)]
@@ -213,6 +205,8 @@ impl Scalar for bool {
 
 // Strings
 impl Scalar for u8 {
+    const TYPE: u8 = b'C';
+
     #[inline(always)]
     fn size(&self) -> usize {
         std::mem::size_of::<u8>()
@@ -220,11 +214,7 @@ impl Scalar for u8 {
 
     #[inline(always)]
     fn get_type() -> u8 {
-        b'C'
-    }
-
-    fn cast_to<T: Scalar>(v: Rc<u8>, l: usize) -> Status<Rc<T>> {
-        todo!("bool::cast_to")
+        Self::TYPE
     }
 
     #[inline(always)]
@@ -270,6 +260,8 @@ impl Scalar for u8 {
 }
 
 impl Scalar for Boxed {
+    const TYPE: u8 = b'X';
+
     #[inline(always)]
     fn size(&self) -> usize {
         std::mem::size_of::<*const Type>()
@@ -277,12 +269,7 @@ impl Scalar for Boxed {
 
     #[inline(always)]
     fn get_type() -> u8 {
-        b'X'
-    }
-
-    #[inline(always)]
-    fn cast_to<T: Scalar>(v: Rc<Boxed>, l: usize) -> Status<Rc<T>> {
-        err!(Value, "Cannot convert from boxed value.")
+        Self::TYPE
     }
 
     #[inline(always)]
@@ -337,17 +324,9 @@ impl Boxed {
         std::mem::take(unsafe { &mut **&self.0 })
     }
 
-    // This is a bitwise `ptr::copy` of the underlying pointer. If it is a list,
-    // drops can incorrectly decrement the refcount. DO NOT `ManuallyDrop::take`
-    // and then drop! That means you, future me
-    #[inline]
-    pub(crate) unsafe fn read(&self) -> std::mem::ManuallyDrop<Type> {
-        unsafe { std::mem::ManuallyDrop::new(self.0.read()) }
-    }
-
     #[inline]
     pub(crate) unsafe fn get(&self) -> Type {
-        unsafe { self.unbox().clone() }
+        self.unbox().clone()
     }
 }
 

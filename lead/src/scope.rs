@@ -20,7 +20,10 @@ pub fn new_scope() -> Scope {
 }
 
 thread_local! {
-    /// For leaking to static strs :-)
+    /// For leaking to static strs :-). Could just fully leak it, but this is to ensure there aren't
+    /// duplicate `str` slices being leaked.
+    // NOTE: Cannot be `const` until <https://github.com/rust-lang/rust/issues/118304> 
+    // is stabilized. That is, `#[derive_const(Default)]`
     static NAMES: RefCell<FxHashSet<&'static str>> = RefCell::new(FxHashSet::default());
     /// For `Guard`, used by `Callable`... ran into some annoying bugs with values being lost
     static MAPS: RefCell<Vec<FxHashMap<&'static str, Type>>> = const { RefCell::new(Vec::new()) };

@@ -354,13 +354,6 @@ impl Window {
     }
 
     #[inline]
-    pub unsafe fn free(&self) {
-        unsafe {
-            free(self.i as *mut _);
-        }
-    }
-
-    #[inline]
     pub fn list(&self, a: &Arena) -> Status<List> {
         let t = unsafe { std::mem::transmute(self.t) };
         match t {
@@ -401,6 +394,14 @@ impl Window {
                 )
                 .map(List::Boxes)
             },
+        }
+    }
+}
+
+impl Drop for Window {
+    fn drop(&mut self) {
+        unsafe {
+            free(self.i as *mut _);
         }
     }
 }

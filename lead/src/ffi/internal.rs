@@ -13,12 +13,7 @@ use libffi::low::CodePtr;
 use libffi::middle::*;
 use libloading::Library;
 
-#[cfg(unix)]
-pub type LinkedFunction = libloading::os::unix::Symbol<CodePtr>;
-#[cfg(windows)]
-pub type LinkedFunction = libloading::os::windows::Symbol<CodePtr>;
-
-pub static CTX_LIBS: RwLock<Vec<Library>> = RwLock::new(Vec::new());
+pub(crate) static CTX_LIBS: RwLock<Vec<Library>> = const { RwLock::new(Vec::new()) };
 
 pub(crate) fn load_library(lib: &Path) -> Status {
     let mut lock = CTX_LIBS
@@ -33,20 +28,24 @@ pub(crate) fn load_library(lib: &Path) -> Status {
 }
 
 pub(crate) fn link_symbol(name: &str) -> Status<CodePtr> {
-    let lock =
-        CTX_LIBS.read().ok().ok_or(Error::Internal("Failed to acquire shared libraries".into()))?;
-    let mut res = err!(Scope, format!("Could not find symbol {name:?} in external libraries."));
+    let lock = CTX_LIBS
+        .read()
+        .ok()
+        .ok_or_else(|| err!(Internal, "Failed to acquire shared libraries"; ?))?;
+    let mut res = None;
     'inner: for lib in lock.iter() {
         unsafe {
             if let Ok(sym) = lib.get::<unsafe extern "C" fn()>(name.as_bytes()) {
-                res = Ok(CodePtr::from_fun(*sym));
+                res = Some(CodePtr::from_fun(*sym));
                 break 'inner;
             }
         }
     }
 
     drop(lock);
-    res
+    res.ok_or_else(
+        || err!(Scope, format!("Could not find symbol {name:?} in external libraries."); ?),
+    )
 }
 
 pub unsafe fn call(cif: &Cif, fun: CodePtr, args: &[Arg], result_size: usize) -> Vec<u8> {
@@ -82,12 +81,7 @@ fn call_symbol_lead(symbol: CodePtr, arena: &Arena, a: List, b: Option<List>) ->
             std::mem::transmute(symbol.0);
         let res = caller(&mut window1, window2);
         return_value = res.list(arena);
-        window1.free();
-        if !window2.is_null() {
-            (*window2).free();
-        }
-        drop(a);
-        drop(b);
+        // Window and List will both drop at the end of the scope.
         return return_value;
     }
 }

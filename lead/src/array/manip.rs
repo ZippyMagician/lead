@@ -176,7 +176,7 @@ pub(crate) fn table<T: Scalar>(a: Array<T>, b: Array<T>) -> Status<Array<T>> {
     let size: usize = rank.iter().product();
     let v = build_rc(size * 2, |v| unsafe {
         // SAFETY: It will always be valid for non-boxes
-        if T::get_type() != b'X' {
+        if const { T::TYPE != b'X' } {
             v.extend_iter(pad_rank((a.list(), a.rank()), &rank).unwrap_unchecked());
             v.extend_iter(pad_rank((b.list(), b.rank()), &rank).unwrap_unchecked());
         } else {

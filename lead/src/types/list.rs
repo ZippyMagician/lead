@@ -50,6 +50,7 @@ impl List {
         unsafe { Array::<u8>::alloc_iter(&[size], data.bytes()).unwrap() }
     }
 
+    // `std::mem::transmute::<_, &Repr>(self).tag`
     #[inline(always)]
     pub fn get_type(&self) -> u8 {
         match &self {
@@ -61,7 +62,11 @@ impl List {
         }
     }
 
-    #[inline(always)]
+    // SAFETY: See `array::cast`.
+    pub(crate) unsafe fn to_cast_const<U: Scalar, const TAG: u8>(self) -> Status<Array<U>> {
+        with_list!(self, |l| unsafe { l.to_cast_const::<U, TAG>() })
+    }
+
     pub fn to_cast(self, t: u8) -> Status<Self> {
         with_list!(self, |l| l.to_cast(t))
     }

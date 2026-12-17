@@ -177,11 +177,11 @@ impl Internals {
             if !v.is_scalar() {
                 return err!(Domain, "'[]IO' must be a scalar.");
             }
-            let v = v.to_list()?.to_cast(b'I')?;
-            if unsafe { v.listi_unchecked()[0] } < 0 {
+            let v = unsafe { v.to_list()?.to_cast_const::<i64, b'I'>()? };
+            if unsafe { *v.list().get_unchecked(0) } < 0 {
                 return err!(NaN, "'[]IO' must be a positive int.");
             }
-            self.map.insert("IO", v.into());
+            self.map.insert("IO", Type::List(List::Integers(v)));
             return Ok(());
         }
 
