@@ -15,8 +15,8 @@ use super::parse::{AccessorHead, Node};
 use super::scope::Scope;
 use super::types::Type;
 use super::utils::error::{Status, err};
+use super::utils::number::ZERO;
 
-use num_traits::Zero;
 use ordered_float::{FloatCore, OrderedFloat};
 
 pub type Arena = Rc<RefCell<heap::Heap>>;
@@ -213,7 +213,7 @@ pub(crate) fn fmt_float(x: OrderedFloat<f64>) -> std::borrow::Cow<'static, str> 
         "_".into()
     } else if x == OrderedFloat::neg_infinity() {
         "__".into()
-    } else if x < OrderedFloat::zero() {
+    } else if x < ZERO {
         format!("_{}", x.abs()).into()
     } else {
         format!("{x}").into()

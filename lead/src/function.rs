@@ -591,3 +591,12 @@ impl Default for Rank {
         Rank { m: 99, d: [99, 99] }
     }
 }
+
+#[test]
+fn function_rs_sizes() {
+    println!("std::mem::size_of::<Function> == {}", std::mem::size_of::<Function>());
+    println!("std::mem::size_of::<Builtin>  == {}", std::mem::size_of::<Builtin>());
+    println!("std::mem::size_of::<Derived>  == {}", std::mem::size_of::<Derived>());
+    println!("std::mem::size_of::<Callable> == {}", std::mem::size_of::<Callable>());
+    println!("std::mem::size_of::<Rank>     == {}", std::mem::size_of::<Rank>());
+}

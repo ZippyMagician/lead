@@ -7,9 +7,9 @@ use crate::types::scalar::{Boxed, Scalar};
 use crate::utils::error::{Status, err};
 use crate::utils::function::apply_loosed;
 use crate::utils::list::*;
+use crate::utils::number::ZERO;
 use crate::utils::symbols::scalar_map;
 
-use num_traits::Zero;
 use ordered_float::OrderedFloat;
 
 impl<T, U> PartialOrd<Array<U>> for Array<T>
@@ -174,24 +174,24 @@ impl OrderedScalar for bool {
 impl OrderedScalar<bool> for OrderedFloat<f64> {
     #[inline]
     fn cmp_scalar(&self, o: &bool) -> Ordering {
-        (*self != OrderedFloat::zero()).cmp(o)
+        (*self != ZERO).cmp(o)
     }
 
     #[inline]
     fn eq_scalar(&self, o: &bool) -> bool {
-        (*self != OrderedFloat::zero()) == *o
+        (*self != ZERO) == *o
     }
 }
 
 impl OrderedScalar<OrderedFloat<f64>> for bool {
     #[inline]
     fn cmp_scalar(&self, o: &OrderedFloat<f64>) -> Ordering {
-        self.cmp(&(*o != OrderedFloat::zero()))
+        self.cmp(&(*o != ZERO))
     }
 
     #[inline]
     fn eq_scalar(&self, o: &OrderedFloat<f64>) -> bool {
-        *self == (*o != OrderedFloat::zero())
+        *self == (*o != ZERO)
     }
 }
 

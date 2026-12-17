@@ -2,10 +2,9 @@ use std::ops::*;
 
 use crate::types::list::Array;
 use crate::utils::error::err;
+use crate::utils::number::{ZERO, ONE};
 use crate::utils::symbols::*;
 
-use num_traits::ops::wrapping;
-use num_traits::{One, Zero};
 use ordered_float::{Float, OrderedFloat};
 
 macro_rules! create_op_typed {
@@ -503,22 +502,21 @@ pub(crate) fn binom_i64(mut n: i64, k: i64) -> i64 {
     r
 }
 
-type Fl = OrderedFloat<f64>;
 #[inline]
-pub(crate) fn binom_f64(mut n: Fl, k: Fl) -> Fl {
-    let mut r = OrderedFloat(1f64);
+pub(crate) fn binom_f64(mut n: OrderedFloat<f64>, k: OrderedFloat<f64>) -> OrderedFloat<f64> {
+    let mut r = ONE;
     if k > n {
-        return Fl::zero();
+        return ZERO;
     }
-    let mut d = Fl::one();
+    let mut d = ONE;
     loop {
         if d > k {
             break;
         }
         r *= n;
         r /= d;
-        n -= Fl::one();
-        d += Fl::one();
+        n -= ONE;
+        d += ONE;
     }
     r
 }
@@ -539,7 +537,7 @@ impl WrappingAdd for OrderedFloat<f64> {
     fn wrapping_add(self, rhs: Self) -> Self {
         let sum = self + rhs;
         if sum.is_infinite() && self.is_finite() && rhs.is_finite() {
-            if sum > OrderedFloat::zero() {
+            if sum > ZERO {
                 (self - f64::MAX) + (rhs - f64::MAX)
             } else {
                 (self + f64::MAX) + (rhs + f64::MAX)
@@ -557,20 +555,6 @@ impl RemEuclid for OrderedFloat<f64> {
         Self(self.0.rem_euclid(rhs.0))
     }
 }
-
-macro_rules! impl_numeric_traits {
-    ($($t:ty),*) => {$(
-        impl WrappingAdd for $t {
-            type Output = Self;
-            #[inline(always)]
-            fn wrapping_add(self, rhs: Self) -> Self {
-                wrapping::WrappingAdd::wrapping_add(&self, &rhs)
-            }
-        }
-    )*};
-}
-
-impl_numeric_traits![i64, u8];
 
 macro_rules! impl_self_ops {
     ($($t:ty)|*) => {$(

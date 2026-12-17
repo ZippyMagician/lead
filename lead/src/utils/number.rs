@@ -2,6 +2,9 @@ use super::error::Status;
 
 use ordered_float::{FloatCore, OrderedFloat};
 
+pub(crate) const ZERO: OrderedFloat<f64> = OrderedFloat(0.0_f64);
+pub(crate) const ONE: OrderedFloat<f64> = OrderedFloat(1.0_f64);
+
 fn replace_chars(string: &str) -> String {
     let mut num = String::with_capacity(string.len() + 1);
     if string.starts_with(|c| c == 'e') {

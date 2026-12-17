@@ -94,7 +94,6 @@ version = "0.4.4"
 dependencies = [
  "libffi",
  "libloading",
- "num-traits",
  "ordered-float",
  "rustc-hash",
  "smallvec",

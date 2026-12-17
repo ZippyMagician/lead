@@ -20,12 +20,12 @@ use crate::utils;
 use utils::error::{Status, err};
 use utils::function::*;
 use utils::list::*;
+use utils::number::ZERO;
 use utils::symbols::*;
 
 use List::*;
 
-use num_traits::{AsPrimitive, Zero};
-use ordered_float::{Float as OrderFloat, OrderedFloat};
+use ordered_float::{Float, OrderedFloat};
 use smallvec::{SmallVec, smallvec};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -903,7 +903,7 @@ macro_rules! calc_shape {
             let mut i = None;
             for (j, r) in r.enumerate() {
                 if r != OrderedFloat::infinity() && r != OrderedFloat::neg_infinity() && r != -1. {
-                    let r: usize = num_traits::Float::max(OrderedFloat::<f64>::zero(), r).as_();
+                    let r: usize = Ord::max(ZERO, r).to_num()? as usize;
                     rank.push(r);
                     prod *= r;
                 } else {
@@ -1730,13 +1730,13 @@ pub(crate) fn enc(a: List, b: List, o: &Opts) -> Status<List> {
     maybe_apply!(o.rd != [1, 0], &o.a, a, b, o.rd, {
         maybe_apply!(a.dims() == 1, &o.a, a, 1, {
             let digits: Vec<(usize, _)> = iter_floats!(a, |it| it.enumerate().rev().collect());
-            let mut c = vec![OrderedFloat::zero(); digits.len()];
+            let mut c = vec![ZERO; digits.len()];
             let rc = build_rc(digits.len() * b.len(), |v| {
                 iter_floats!(b, |it| for mut n in it {
                     // From J's antibase
                     for &(i, radix) in &digits {
-                        let (d, nxt) = if radix == OrderedFloat::zero() {
-                            (n, OrderedFloat::zero())
+                        let (d, nxt) = if radix == ZERO {
+                            (n, ZERO)
                         } else {
                             let d = n - radix * (n / radix).floor();
                             (d, (n - d) / radix)
@@ -1840,7 +1840,7 @@ pub(crate) fn decode(mut a: List, mut b: List, o: &Opts) -> Status<List> {
                 if single {
                     for_n2!(1, b, 1, a; [(digits, _r1), (radices, _r2)] {
                         let radix = radices[0];
-                        v.push(digits.iter().fold(OrderedFloat::zero(), |acc, &d| acc * radix + d));
+                        v.push(digits.iter().fold(ZERO, |acc, &d| acc * radix + d));
                     });
                 } else {
                     for_n2!(1, b, 1, a; [(digits, _r1), (radices, _r2)] {
@@ -1848,7 +1848,7 @@ pub(crate) fn decode(mut a: List, mut b: List, o: &Opts) -> Status<List> {
                             radices
                                 .iter()
                                 .zip(digits)
-                                .fold(OrderedFloat::zero(), |acc, (&r, &d)| acc * r + d),
+                                .fold(ZERO, |acc, (&r, &d)| acc * r + d),
                         )
                     });
                 }

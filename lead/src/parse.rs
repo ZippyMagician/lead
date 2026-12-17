@@ -1003,3 +1003,8 @@ impl<'a> Display for Node<'a> {
         }
     }
 }
+
+#[test]
+fn parse_rs_node_size() {
+    println!("std::mem::size_of::<Node> == {}", std::mem::size_of::<Node>());
+}
