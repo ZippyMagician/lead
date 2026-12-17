@@ -8,8 +8,12 @@ mod hl;
 
 use std::borrow::Cow;
 use std::cell::RefCell;
+use std::env;
 use std::ffi::{OsStr, OsString};
 use std::io::{self, IsTerminal, Read};
+#[cfg(feature = "readline")]
+use std::path::PathBuf;
+use std::process;
 use std::rc::Rc;
 
 use lead_core::exec::Exec;
@@ -55,7 +59,7 @@ fn os_str_to_bytes(s: &OsStr) -> Cow<'_, [u8]> {
 
 fn help(msg: &str) -> ! {
     println!("{msg}\n{HELP}");
-    std::process::exit(1)
+    process::exit(1)
 }
 
 fn parse_args() -> Args {
@@ -66,7 +70,7 @@ fn parse_args() -> Args {
         args.history = home_dir().unwrap_or("".into()).join("lead_history.txt").into();
     }
 
-    let mut os_args = std::env::args_os().skip(1);
+    let mut os_args = env::args_os().skip(1);
     while let Some(arg) = os_args.next() {
         let bytes = os_str_to_bytes(arg.as_os_str());
         match bytes.as_ref() {
@@ -175,10 +179,10 @@ fn main() -> Res {
         if let Ok(program) = std::fs::read_to_string(f) {
             if let Err(e) = eval(&program, &args, &mut exec, &scope, &arena) {
                 println!("{e}");
-                std::process::exit(1);
+                process::exit(1);
             }
 
-            std::process::exit(0);
+            process::exit(0);
         } else {
             help(&format!("File {f:?} not found."));
         }
@@ -257,15 +261,15 @@ fn main() -> Res {
 
 #[cfg(feature = "readline")]
 #[inline]
-fn home_dir() -> Option<std::path::PathBuf> {
+fn home_dir() -> Option<PathBuf> {
     #[cfg(windows)]
     {
-        if let Some(p) = std::env::var_os("USERPROFILE").filter(|p| !p.is_empty()) {
-            return Some(std::path::PathBuf::from(p));
+        if let Some(p) = env::var_os("USERPROFILE").filter(|p| !p.is_empty()) {
+            return Some(PathBuf::from(p));
         }
-        match (env::var_os("HOMEDRIVE"), std::env::var_os("HOMEPATH")) {
+        match (env::var_os("HOMEDRIVE"), env::var_os("HOMEPATH")) {
             (Some(drive), Some(path)) => {
-                let mut p = std::path::PathBuf::from(drive);
+                let mut p = PathBuf::from(drive);
                 p.push(path);
                 Some(p)
             }
@@ -274,7 +278,7 @@ fn home_dir() -> Option<std::path::PathBuf> {
     }
     #[cfg(not(windows))]
     {
-        std::env::var_os("HOME").filter(|p| !p.is_empty()).map(std::path::PathBuf::from)
+        env::var_os("HOME").filter(|p| !p.is_empty()).map(PathBuf::from)
     }
 }
 

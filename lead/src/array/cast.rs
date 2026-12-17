@@ -20,15 +20,16 @@ where
     Array<T>: Castable,
 {
     // SAFETY: Caller must ensure tag and type match
-    pub unsafe fn to_cast_const<U: Scalar, const TAG: u8>(self) -> Status<Array<U>> {
-        match TAG {
-            b'I' if const { T::TYPE == b'I' } => unsafe { Ok(self.treat_as()) },
+    #[inline(always)]
+    pub unsafe fn to_cast_const<U: Scalar>(self) -> Status<Array<U>> {
+        if const { U::TYPE == T::TYPE } {
+            return unsafe { Ok(self.treat_as()) };
+        }
+
+        match U::TYPE {
             b'I' => unsafe { Ok(self.cast_i64()?.treat_as()) },
-            b'F' if const { T::TYPE == b'F' } => unsafe { Ok(self.treat_as()) },
             b'F' => unsafe { Ok(self.cast_f64()?.treat_as()) },
-            b'C' if const { T::TYPE == b'C' } => unsafe { Ok(self.treat_as()) },
             b'C' => unsafe { Ok(self.cast_char()?.treat_as()) },
-            b'B' if const { T::TYPE == b'B' } => unsafe { Ok(self.treat_as()) },
             b'B' => unsafe { Ok(self.cast_bool()?.treat_as()) },
             b'X' => err!(Box),
             _ => unsafe { std::hint::unreachable_unchecked() },

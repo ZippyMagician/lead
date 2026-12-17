@@ -177,7 +177,7 @@ impl Internals {
             if !v.is_scalar() {
                 return err!(Domain, "'[]IO' must be a scalar.");
             }
-            let v = unsafe { v.to_list()?.to_cast_const::<i64, b'I'>()? };
+            let v = unsafe { v.to_list()?.to_cast_const::<i64>()? };
             if unsafe { *v.list().get_unchecked(0) } < 0 {
                 return err!(NaN, "'[]IO' must be a positive int.");
             }

@@ -63,8 +63,9 @@ impl List {
     }
 
     // SAFETY: See `array::cast`.
-    pub(crate) unsafe fn to_cast_const<U: Scalar, const TAG: u8>(self) -> Status<Array<U>> {
-        with_list!(self, |l| unsafe { l.to_cast_const::<U, TAG>() })
+    #[inline(never)]
+    pub(crate) unsafe fn to_cast_const<U: Scalar>(self) -> Status<Array<U>> {
+        with_list!(self, |l| unsafe { l.to_cast_const() })
     }
 
     pub fn to_cast(self, t: u8) -> Status<Self> {
@@ -95,17 +96,17 @@ impl List {
         }
     }
 
-    #[inline(always)]
+    #[inline]
     pub fn is_truthy(&self) -> bool {
         if self.is_empty() {
             return true;
         }
 
         match &self {
-            Self::Integers(l) => l.list()[0].to_bool().unwrap(),
-            Self::Doubles(l) => l.list()[0].to_bool().unwrap(),
-            Self::Booleans(l) => l.list()[0],
-            Self::String(l) => l.list()[0].to_bool().unwrap(),
+            Self::Integers(l) => unsafe { l.list().get_unchecked(0).to_bool().unwrap_unchecked() },
+            Self::Doubles(l) => unsafe { l.list().get_unchecked(0).to_bool().unwrap_unchecked() },
+            Self::Booleans(l) => unsafe { *l.list().get_unchecked(0) },
+            Self::String(l) => unsafe { l.list().get_unchecked(0).to_bool().unwrap_unchecked() },
             Self::Boxes(_) => false,
         }
     }
@@ -516,7 +517,7 @@ impl List {
     }
 
     // Generic version of `Array::<T>::sliced`
-    #[inline(always)]
+    #[inline]
     pub(crate) fn sliced(&self, start: usize, end: usize, r: &[usize]) -> Self {
         match self {
             List::Integers(i) => List::Integers(i.sliced(start, end, r)),

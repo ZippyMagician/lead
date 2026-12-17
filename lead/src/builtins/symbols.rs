@@ -1772,7 +1772,7 @@ pub(crate) fn decbin(a: List, o: &Opts) -> Status<List> {
     let rc = match a.get_type() {
         b'I' | b'F' => unsafe {
             // SAFETY: `i64` and `b'I'` match, ints and floats always succeed in this cast.
-            let runs = a.to_cast_const::<i64, b'I'>().unwrap_unchecked();
+            let runs = a.to_cast_const::<i64>().unwrap_unchecked();
             build_rc(runs.len(), |v| {
                 for_1!(runs; [digits, _r] {
                     v.push(digits.iter().fold(0i64, |acc, &d| acc * 2 + d));
@@ -1782,7 +1782,7 @@ pub(crate) fn decbin(a: List, o: &Opts) -> Status<List> {
         },
         b'B' | b'C' => unsafe {
             // SAFETY: See above, same logic
-            let runs = a.to_cast_const::<bool, b'B'>().unwrap_unchecked();
+            let runs = a.to_cast_const::<bool>().unwrap_unchecked();
             build_rc(size, |v| {
                 for_1!(runs; [digits, _r] {
                     v.push(digits.iter().fold(0i64, |acc, &d| acc * 2 + d as u8 as i64));
@@ -1812,15 +1812,15 @@ pub(crate) fn decode(mut a: List, mut b: List, o: &Opts) -> Status<List> {
     // as long as repeated calls are avoided, which is normal for an
     // array language anyways
     if a.get_type() == b'F' && b.get_type() != b'F' {
-        b = Doubles(unsafe { b.to_cast_const::<OrderedFloat<f64>, b'F'>()? });
+        b = Doubles(unsafe { b.to_cast_const::<OrderedFloat<f64>>()? });
     } else if b.get_type() == b'F' && a.get_type() != b'F' {
-        a = Doubles(unsafe { a.to_cast_const::<OrderedFloat<f64>, b'F'>()? });
+        a = Doubles(unsafe { a.to_cast_const::<OrderedFloat<f64>>()? });
     } else if a.get_type() != b'F' {
         if a.get_type() != b'I' {
-            a = Integers(unsafe { a.to_cast_const::<i64, b'I'>()? });
+            a = Integers(unsafe { a.to_cast_const::<i64>()? });
         }
         if b.get_type() != b'F' {
-            b = Integers(unsafe { b.to_cast_const::<i64, b'I'>()? });
+            b = Integers(unsafe { b.to_cast_const::<i64>()? });
         }
     }
 
