@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::fmt::{self, Debug};
 use std::rc::Rc;
 
@@ -24,6 +24,8 @@ thread_local! {
     static NAMES: RefCell<FxHashSet<&'static str>> = RefCell::new(FxHashSet::default());
     /// For `Guard`, used by `Callable`... ran into some annoying bugs with values being lost
     static MAPS: RefCell<Vec<FxHashMap<&'static str, Type>>> = const { RefCell::new(Vec::new()) };
+    /// Short circuit for performance
+    pub(crate) static OPS_DEFINED: Cell<bool> = const { Cell::new(false) };
 }
 
 pub fn mstat(s: &str) -> &'static str {
@@ -77,13 +79,21 @@ impl ScopeInternal {
         }
     }
 
+    pub fn with<R>(&self, name: &str, f: impl FnOnce(&Type) -> R) -> Option<R> {
+        match self.env.get(name) {
+            Some(t) => Some(f(t)),
+            None => self.parent.as_ref()?.borrow().with(name, f),
+        }
+    }
+
     pub fn op_arity(&self, name: &str) -> Option<u8> {
         match self.env.get(name) {
             Some(Type::Function(Function::Callable(c, _))) => match c.a {
                 0 => None,
                 a => Some(a),
             },
-            _ => self.parent.as_ref()?.borrow().op_arity(name),
+            Some(_) => None,
+            None => self.parent.as_ref()?.borrow().op_arity(name),
         }
     }
 

@@ -6,7 +6,7 @@ use crate::builtins::operators::{self, Operator};
 use crate::builtins::symbols;
 use crate::function::{Callable, Function};
 use crate::lex::{Token, TokenTag};
-use crate::scope::{Scope, ScopeInternal, mstat};
+use crate::scope::{OPS_DEFINED, Scope, ScopeInternal, mstat};
 use crate::types::list::{Array, List};
 use crate::types::scalar::{self, Boxed, Scalar};
 use crate::utils::error::{Status, err};
@@ -94,6 +94,23 @@ pub enum Node<'a> {
     Two(Box<Node<'a>>, Box<Node<'a>>),
 }
 
+#[derive(Hash, PartialEq, Eq)]
+enum OpKey<'a> {
+    Lit(&'a str),
+    Int(&'a str),
+    Acc(&'static str),
+}
+
+fn acc_key(head: &AccessorHead, body: &[&str]) -> &'static str {
+    use std::fmt::Write;
+    let mut s = String::new();
+    let _ = write!(s, "{head}");
+    for b in body {
+        let _ = write!(s, ".{b}");
+    }
+    mstat(&s)
+}
+
 pub struct Parser<'a> {
     nodes: Vec<Node<'a>>,
     orig: &'a [Token<'a>],
@@ -102,7 +119,7 @@ pub struct Parser<'a> {
     // State
     i: usize,
     upto_store: Vec<TokenTag>,
-    ops_store: FxHashMap<&'a str, u8>,
+    ops_store: FxHashMap<OpKey<'a>, u8>,
     in_assign: bool,
     ops: u8,
     arena: Arena,
@@ -460,48 +477,55 @@ impl<'a> Parser<'a> {
     }
 
     fn op_arity(&self, name: &str) -> Option<u8> {
-        self.ops_store.get(name).copied().or_else(|| self.scope.borrow().op_arity(name))
+        if !OPS_DEFINED.get() {
+            return None;
+        }
+
+        self.ops_store
+            .get(&OpKey::Lit(name))
+            .copied()
+            .or_else(|| self.scope.borrow().op_arity(name))
     }
 
     fn op_arity_internal(&self, name: &str) -> Option<u8> {
-        self.scope
-            .borrow()
-            .internals
-            .borrow()
-            .op_arity(name)
-            .or_else(|| self.ops_store.get(format!("[]{name}").as_str()).copied())
+        if !OPS_DEFINED.get() {
+            return None;
+        }
+
+        self.scope.borrow().internals.borrow().op_arity(name)
     }
 
     fn op_arity_accessor(&self, head: &AccessorHead<'a>, body: &[&'a str]) -> Option<u8> {
-        let res: Option<u8> = {
-            if let Ok(Function::Callable(c, _)) = match head {
-                AccessorHead::Literal(l) => {
-                    let s = self.scope.borrow();
-                    let map = s.get(l).ok()?.to_map().ok()?;
-                    map.get_into(&body[0], &body[1..]).ok()?.clone().to_function()
-                }
-                AccessorHead::Internal(l) => {
-                    let s = self.scope.borrow();
-                    let it = s.internals.borrow();
-                    let map = it.get(l).ok()?.as_map().ok()?;
-                    map.get_into(&body[0], &body[1..]).ok()?.clone().to_function()
-                }
-            } {
-                if c.a > 0 { Some(c.a) } else { None }
-            } else {
-                None
-            }
-        };
+        use std::ops::Not;
+        if !OPS_DEFINED.get() {
+            return None;
+        }
 
-        res.or_else(|| {
-            use std::fmt::Write;
-            let mut s = String::new();
-            let _ = write!(&mut s, "{head}");
-            for item in body {
-                let _ = write!(&mut s, ".{item}");
-            }
-            self.ops_store.get(s.as_str()).copied()
-        })
+        self.ops_store
+            .is_empty()
+            .not()
+            .then(|| self.ops_store.get(&OpKey::Acc(acc_key(head, body))).copied())
+            .flatten()
+            .or_else(|| {
+                if let Ok(Function::Callable(c, _)) = match head {
+                    AccessorHead::Literal(l) => {
+                        let s = self.scope.borrow();
+                        s.with(l, |t| {
+                            t.as_map()?.get_into(&body[0], &body[1..])?.as_function().cloned()
+                        })?
+                    }
+                    AccessorHead::Internal(l) => {
+                        let s = self.scope.borrow();
+                        let it = s.internals.borrow();
+                        let map = it.get(l).ok()?.as_map().ok()?;
+                        map.get_into(&body[0], &body[1..]).ok()?.as_function().cloned()
+                    }
+                } {
+                    (c.a > 0).then_some(c.a)
+                } else {
+                    None
+                }
+            })
     }
 
     fn consume_primitive_string(&mut self, t: &'a str) -> Status<Node<'a>> {
@@ -529,8 +553,9 @@ impl<'a> Parser<'a> {
         let mut body = self.consume_upto_tag(TokenTag::Newline)?;
         std::mem::swap(&mut in_assign, &mut self.in_assign);
 
-        if let Some(a) = self.block_op_arity(&body) {
-            self.ops_store.insert(head, a);
+        if !is_internal && let Some(a) = self.block_op_arity(&body) {
+            // OPS_DEFINED.with(|d| d.write(true));
+            self.ops_store.insert(OpKey::Lit(head), a);
             match body.pop().unwrap() {
                 Node::MonadicOp(OpHead::Callable(c)) => {
                     body.push(Node::Function(Function::Callable(c, Default::default())))
@@ -540,8 +565,8 @@ impl<'a> Parser<'a> {
                 }
                 node => body.push(node),
             }
-        } else {
-            self.ops_store.remove(head);
+        } else if OPS_DEFINED.get() {
+            self.ops_store.insert(if is_internal { OpKey::Int(head) } else { OpKey::Lit(head) }, 0);
         }
         Ok(Node::Assign {
             head: if is_internal { Assignment::Internal(head) } else { Assignment::Literal(head) },
@@ -555,21 +580,28 @@ impl<'a> Parser<'a> {
         let mut body = self.consume_upto_tag(TokenTag::Newline)?;
         std::mem::swap(&mut in_assign, &mut self.in_assign);
 
-        if let Some(a) = self.block_op_arity(&body) {
-            let s = &format!("{head}");
-            self.ops_store.insert(mstat(s), a);
-            match body.pop().unwrap() {
-                Node::MonadicOp(OpHead::Callable(c)) => {
-                    body.push(Node::Function(Function::Callable(c, Default::default())))
+        if !matches!(head, Assignment::Destruct(_)) {
+            if self.block_op_arity(&body).is_some() {
+                match body.pop().unwrap() {
+                    Node::MonadicOp(OpHead::Callable(c)) => {
+                        body.push(Node::Function(Function::Callable(c, Default::default())))
+                    }
+                    Node::DyadicOp(OpHead::Callable(c)) => {
+                        body.push(Node::Function(Function::Callable(c, Default::default())))
+                    }
+                    node => body.push(node),
                 }
-                Node::DyadicOp(OpHead::Callable(c)) => {
-                    body.push(Node::Function(Function::Callable(c, Default::default())))
-                }
-                node => body.push(node),
+            } else if OPS_DEFINED.get() {
+                self.ops_store.insert(
+                    match &head {
+                        Assignment::Literal(l) => OpKey::Lit(l),
+                        Assignment::Accessor(head, body) => OpKey::Acc(acc_key(head, body)),
+                        Assignment::Internal(l) => OpKey::Int(l),
+                        _ => unreachable!(),
+                    },
+                    0,
+                );
             }
-        } else {
-            let s = format!("{head}");
-            self.ops_store.remove(s.as_str());
         }
         Ok(Node::Assign { head, body })
     }

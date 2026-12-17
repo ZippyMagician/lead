@@ -107,7 +107,6 @@ impl Internals {
         }
     }
 
-
     // SAFETY: Assumes called checks ahead of time if it is instant
     #[inline]
     pub(crate) unsafe fn get_function(&self, name: &str) -> &Function {
@@ -246,9 +245,9 @@ macro_rules! impl_ftable {
                     $($(#[cfg(feature = $feature)])? {
                         let i = FTable::$key as usize;
                         slots[i] = const {
-                            MaybeUninit::new(Def { 
-                                m: (MonadImpl::$tag($monad), 99), 
-                                d: (DyadImpl::$tag($dyad), [99, 99]), 
+                            MaybeUninit::new(Def {
+                                m: (MonadImpl::$tag($monad), 99),
+                                d: (DyadImpl::$tag($dyad), [99, 99]),
                             })
                         };
                     })*

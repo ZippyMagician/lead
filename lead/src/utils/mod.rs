@@ -52,13 +52,17 @@ pub fn is_instant(node: &Node<'_>, scope: &Scope) -> bool {
         PrimitiveString(_) => true,
         PrimitiveBoxes(_) => true,
         Assign { body, .. } if body.last().is_none_or(|n| is_instant(n, scope)) => true,
-        Literal(s) => scope.borrow().get(s).is_ok_and(|m| m.is_instant()),
+        Literal(s) => scope.borrow().with(s, |m| m.is_instant()).is_some_and(|n| n),
         LiteralInternal(s) => scope.borrow().internals.borrow().is_instant(s),
         Group(body) => body.last().is_none_or(|n| is_instant(n, scope)),
         // lmao
-        Accessor(AccessorHead::Literal(head), body) => scope.borrow().get(head).is_ok_and(|n| {
-            n.as_map().is_ok_and(|n| n.get_into(&body[0], &body[1..]).is_ok_and(|n| n.is_instant()))
-        }),
+        Accessor(AccessorHead::Literal(head), body) => scope
+            .borrow()
+            .with(head, |n| {
+                n.as_map()
+                    .is_ok_and(|n| n.get_into(&body[0], &body[1..]).is_ok_and(|n| n.is_instant()))
+            })
+            .is_some_and(|n| n),
         Accessor(AccessorHead::Internal(head), body) => {
             scope.borrow().internals.borrow().get(head).is_ok_and(|n| {
                 n.as_map()
@@ -75,6 +79,9 @@ pub fn is_instant(node: &Node<'_>, scope: &Scope) -> bool {
 pub fn generate_callable(nodes: Vec<Node<'_>>, scope: Scope, arity: u8) -> Rc<Callable> {
     // SAFETY: All inputs are leaked by the Lexer, and all Nodes take slices from that input.
     let n: Vec<Node<'static>> = unsafe { std::mem::transmute(nodes) };
+    if arity > 0 {
+        crate::scope::OPS_DEFINED.set(true);
+    }
 
     let r = Default::default();
     Rc::new(Callable { f: n.into(), r, s: scope, a: arity, o: None })

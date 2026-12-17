@@ -5,7 +5,10 @@ use super::list::{Array, List};
 use super::scalar::{self, Boxed};
 use crate::function::Function;
 use crate::scope::{Scope, mstat};
-use crate::utils::{self, error::{Status, err}};
+use crate::utils::{
+    self,
+    error::{Status, err},
+};
 
 use rustc_hash::FxHashMap;
 use typed_arena::Arena;
@@ -70,12 +73,16 @@ impl Map {
 
     #[inline]
     pub fn get(&self, key: &str) -> Status<&Type> {
-        self.internal.get(key).ok_or_else(|| err!(Scope, format!("Key {key:?} not present in map."); ?))
+        self.internal
+            .get(key)
+            .ok_or_else(|| err!(Scope, format!("Key {key:?} not present in map."); ?))
     }
 
     #[inline]
     pub fn get_mut(&mut self, key: &str) -> Status<&mut Type> {
-        self.internal.get_mut(key).ok_or_else(|| err!(Scope, format!("Key {key:?} not present in map."); ?))
+        self.internal
+            .get_mut(key)
+            .ok_or_else(|| err!(Scope, format!("Key {key:?} not present in map."); ?))
     }
 
     #[inline]

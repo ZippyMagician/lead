@@ -543,9 +543,7 @@ impl Into<Status<std::os::fd::RawFd>> for &List {
     #[inline(always)]
     fn into(self) -> Status<std::os::fd::RawFd> {
         match self.listi() {
-            Ok([f]) => {
-                Ok(*f as _)
-            }
+            Ok([f]) => Ok(*f as _),
             _ => err!(Value, "Invalid file descriptor."),
         }
     }

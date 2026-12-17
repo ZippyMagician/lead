@@ -221,7 +221,7 @@ pub struct Callable {
     pub f: Rc<[crate::parse::Node<'static>]>,
     pub s: Scope,
     pub a: u8,
-    pub o: Option<Rc<Operands>>,
+    pub o: Option<Operands>,
 }
 
 impl Derived {
@@ -290,10 +290,8 @@ impl Derived {
 
 impl Callable {
     pub fn bind(self: &Rc<Self>, l: Type, r: Option<Type>) -> Function {
-        let mut c = (**self).clone();
-        c.o = Some(Rc::new(Operands { l, r }));
-        let r = Rank { m: c.r.m, d: c.r.d };
-        Function::Callable(Rc::new(c), r)
+        let rk = self.r;
+        Function::Callable(Rc::new(Self { o: Some(Operands { l, r }), ..(**self).clone() }), rk)
     }
 
     #[inline(never)]
@@ -593,4 +591,3 @@ impl Default for Rank {
         Rank { m: 99, d: [99, 99] }
     }
 }
-

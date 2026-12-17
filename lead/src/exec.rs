@@ -126,8 +126,8 @@ impl Exec {
                 LiteralInternal(l) => self.right = self.exec_internal(l, line, &mut i)?,
                 Tag(t) => self.exec_tag(t, line, &mut i)?,
                 Function(f) => self.right = Some(self.exec_function(&f, line, &mut i)?),
-                BlockOpL if let Some((c, _)) = self.reference.as_ref() => {
-                    let t = c.o.as_ref().unwrap().as_ref().l.clone();
+                BlockOpL => {
+                    let t = self.operand(true)?;
                     self.right = Some(if t.is_function() {
                         let f = unsafe { t.as_function_unchecked() };
                         self.exec_function(f, line, &mut i)?
@@ -135,11 +135,8 @@ impl Exec {
                         t
                     });
                 }
-                BlockOpL => return err!(Domain, "Use of reserved keyword 'xx'."),
-                BlockOpR if let Some((c, _)) = self.reference.as_ref() => {
-                    let Some(t) = c.o.as_ref().unwrap().as_ref().r.clone() else {
-                        return err!(Domain, "Use of reserved keyword 'yy'.");
-                    };
+                BlockOpR => {
+                    let t = self.operand(false)?;
                     self.right = Some(if t.is_function() {
                         let f = unsafe { t.as_function_unchecked() };
                         self.exec_function(f, line, &mut i)?
@@ -147,7 +144,6 @@ impl Exec {
                         t
                     });
                 }
-                BlockOpR => return err!(Domain, "Use of reserved keyword 'yy'."),
                 Op(o, l, r) => {
                     let op = self.exec_operator(o, *l, *r)?;
                     self.right = Some(self.exec_function(&op, line, &mut i)?);
@@ -263,7 +259,8 @@ impl Exec {
             }
             Accessor(AccessorHead::Literal(head), body) => {
                 let s = self.scope.borrow();
-                s.get(head)?.as_map()?.get_into(&body[0], &body[1..]).cloned()
+                s.with(head, |m| m.as_map()?.get_into(&body[0], &body[1..]).cloned())
+                    .ok_or_else(|| err!(Scope, format!("Literal {head:?} not defined."); ?))?
             }
             Accessor(AccessorHead::Internal(head), body) => {
                 let s = self.scope.borrow();
@@ -479,6 +476,20 @@ impl Exec {
         }
     }
 
+    fn operand(&self, left: bool) -> Status<Type> {
+        let (c, _) = self
+            .reference
+            .as_ref()
+            .ok_or_else(|| err!(Domain, "Use of reserved keyword 'xx'/'yy'."; ?))?;
+        let o =
+            c.o.as_ref().ok_or_else(|| err!(Domain, "Missing operand(s) for block."; ?))?;
+        if left {
+            Ok(o.l.clone())
+        } else {
+            o.r.clone().ok_or_else(|| err!(Domain, "Missing right operand 'yy' for block."; ?))
+        }
+    }
+
     #[inline]
     fn exec_operator<'a>(
         &mut self, o: OpHead, l: Node<'a>, r: Option<Node<'a>>,
@@ -495,10 +506,17 @@ impl Exec {
                 r.map_or(Ok(None), |n| self.maybe_instant(n).map(Some))?,
             )),
             OpHead::Assigned(Assignment::Literal(lit)) => {
-                let Ok(Type::Function(Function::Callable(c, _))) = self.scope.borrow().get(lit)
-                else {
-                    return err!(Internal, "Interpreter bug @ exec.rs, Exec::exec_operator.");
-                };
+                let c = self
+                    .scope
+                    .borrow()
+                    .with(lit, |t| match t {
+                        Type::Function(Function::Callable(c, _)) => Some(c.clone()),
+                        _ => None,
+                    })
+                    .flatten()
+                    .ok_or_else(
+                        || err!(Internal, "Interpreter bug @ exec.rs, Exec::exec_operator"; ?),
+                    )?;
                 Ok(c.bind(
                     self.maybe_instant(l)?,
                     r.map_or(Ok(None), |n| self.maybe_instant(n).map(Some))?,
@@ -522,15 +540,12 @@ impl Exec {
                 let s = self.scope.borrow();
                 match head {
                     AccessorHead::Literal(lit) => {
-                        let map = s.get(lit)?.to_map()?;
-                        let Ok(Type::Function(Function::Callable(c, _))) =
-                            map.get_into(&body[0], &body[1..])
-                        else {
-                            return err!(
-                                Internal,
-                                "Interpreter bug @ exec.rs, Exec::exec_operator."
-                            );
-                        };
+                        let c = s.with(lit, |t| match t.as_map().ok()?.get_into(&body[0], &body[1..]) {
+                            Ok(Type::Function(Function::Callable(c, _))) => Some(c.clone()),
+                            _ => None,
+                        })
+                        .flatten()
+                        .ok_or_else(|| err!(Internal, "Interpreter bug @ exec.rs, Exec::exec_operator"; ?))?;
                         let c = c.clone();
                         drop(s);
                         Ok(c.bind(
