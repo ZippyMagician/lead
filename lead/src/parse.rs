@@ -104,6 +104,7 @@ pub struct Parser<'a> {
     upto_store: Vec<TokenTag>,
     ops_store: FxHashMap<&'a str, u8>,
     in_assign: bool,
+    ops: u8,
     arena: Arena,
     scope: Scope,
 }
@@ -119,6 +120,7 @@ impl<'a> Parser<'a> {
             upto_store: vec![],
             ops_store: FxHashMap::default(),
             in_assign: false,
+            ops: 0,
             arena,
             scope,
         }
@@ -240,7 +242,10 @@ impl<'a> Parser<'a> {
                 }
                 next => {
                     if let Some(next) = self.consume_node(next) {
-                        Ok(Node::Two(Node::Function(sym).into(), next?.into()))
+                        Ok(Node::Two(
+                            Node::Function(sym).into(),
+                            self.handle_literal(next?)?.into(),
+                        ))
                     } else {
                         Ok(Node::Function(sym))
                     }
@@ -337,6 +342,8 @@ impl<'a> Parser<'a> {
             Node::Accessor(head, body) => {
                 self.consume_assign_generic(Assignment::Accessor(head, body))
             }
+            Node::MonadicOp(OpHead::Assigned(a)) => self.consume_assign_generic(a),
+            Node::DyadicOp(OpHead::Assigned(a)) => self.consume_assign_generic(a),
             _ => self.consume_if(top),
         }
     }
@@ -360,7 +367,6 @@ impl<'a> Parser<'a> {
             }
             self.handle_literal(Node::Accessor(head, build))
         } else {
-            // NOTE: `xx` and `yy` reserved for block ops
             match head {
                 AccessorHead::Literal(head) => self.handle_literal(Node::Literal(head)),
                 AccessorHead::Internal(head) => self.handle_literal(Node::LiteralInternal(head)),
@@ -370,8 +376,14 @@ impl<'a> Parser<'a> {
 
     fn handle_literal(&mut self, head: Node<'a>) -> Status<Node<'a>> {
         match head {
-            Node::Literal("xx") => Ok(Node::BlockOpL),
-            Node::Literal("yy") => Ok(Node::BlockOpR),
+            Node::Literal("xx") => {
+                self.ops |= 1;
+                Ok(Node::BlockOpL)
+            }
+            Node::Literal("yy") => {
+                self.ops |= 3;
+                Ok(Node::BlockOpR)
+            }
             Node::Literal(l) => match self.op_arity(l) {
                 Some(1) => Ok(Node::MonadicOp(OpHead::Assigned(Assignment::Literal(l)))),
                 Some(2) => Ok(Node::DyadicOp(OpHead::Assigned(Assignment::Literal(l)))),
@@ -608,10 +620,13 @@ impl<'a> Parser<'a> {
     fn consume_block(&mut self, end: TokenTag) -> Status<Node<'a>> {
         // Blocks contain the child scope, and these can mutate parent block
         let mut child = ScopeInternal::child(self.scope.clone());
+        let mut ops = 0;
         child.borrow_mut().mutate_parent = true;
         std::mem::swap(&mut self.scope, &mut child);
+        std::mem::swap(&mut self.ops, &mut ops);
         let nodes = self.consume_upto_tag(end)?;
         std::mem::swap(&mut self.scope, &mut child);
+        std::mem::swap(&mut self.ops, &mut ops);
         if !self.scope.borrow().mutate_parent {
             // top level scope is not mutable
             child.borrow_mut().mutate_parent = false;
@@ -621,13 +636,10 @@ impl<'a> Parser<'a> {
             self.i += 1;
         }
 
-        if nodes.iter().find(|n| matches!(n, Node::BlockOpL | Node::BlockOpR)).is_some() {
-            match nodes.iter().find(|n| matches!(n, Node::BlockOpR)) {
-                Some(_) => Ok(Node::DyadicOp(OpHead::Callable(generate_callable(nodes, child, 2)))),
-                None => Ok(Node::MonadicOp(OpHead::Callable(generate_callable(nodes, child, 1)))),
-            }
-        } else {
-            Ok(Node::Function(generate_block(nodes, child)))
+        match ops {
+            2.. => Ok(Node::DyadicOp(OpHead::Callable(generate_callable(nodes, child, 2)))),
+            1 => Ok(Node::MonadicOp(OpHead::Callable(generate_callable(nodes, child, 1)))),
+            _ => Ok(Node::Function(generate_block(nodes, child))),
         }
     }
 
