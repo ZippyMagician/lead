@@ -117,6 +117,7 @@ pub struct Parser<'a> {
     tokens: Peekable<Iter<'a, Token<'a>>>,
 
     // State
+    buf: Vec<&'a str>,
     i: usize,
     upto_store: Vec<TokenTag>,
     ops_store: FxHashMap<OpKey<'a>, u8>,
@@ -133,6 +134,7 @@ impl<'a> Parser<'a> {
             nodes: vec![],
             orig: l,
             tokens: l.iter().peekable(),
+            buf: vec![],
             i: 0,
             upto_store: vec![],
             ops_store: FxHashMap::default(),
@@ -144,10 +146,13 @@ impl<'a> Parser<'a> {
     }
 
     #[inline]
-    pub fn insert_tokens(&mut self, l: &'a [Token<'a>]) {
+    pub fn reset_with(&mut self, l: &'a [Token<'a>]) {
         self.tokens = l.iter().peekable();
         self.orig = l;
         self.i = 0;
+        self.buf.clear();
+        self.in_assign = false;
+        self.ops = 0;
     }
 
     #[inline(always)]
@@ -275,12 +280,11 @@ impl<'a> Parser<'a> {
 
     fn maybe_assign_destruct(&mut self) -> Status<Node<'a>> {
         let sym = symbols::Symbol::get_symbol("[").unwrap().getfn();
-        let mut v = Vec::new();
         let start = self.i;
         if let (TokenTag::Literal, n) = &self.orig[self.i] {
-            v.push(*n);
+            self.buf.push(*n);
         } else if TokenTag::Colon == self.orig[self.i].0 {
-            v.push("");
+            self.buf.push("");
             self.i -= 1; // hack
         } else {
             return Ok(Node::Function(sym));
@@ -292,16 +296,16 @@ impl<'a> Parser<'a> {
                 match &self.orig[self.i + 2] {
                     (TokenTag::Literal, n) => {
                         self.i += 2;
-                        v.push(*n);
+                        self.buf.push(*n);
                     }
                     (TokenTag::CloseBracket, _) => {
                         self.i += 2;
-                        v.push("");
+                        self.buf.push("");
                         break;
                     }
                     (TokenTag::Colon, _) => {
                         self.i += 1;
-                        v.push("");
+                        self.buf.push("");
                     }
                     _ => {
                         valid = false;
@@ -322,14 +326,16 @@ impl<'a> Parser<'a> {
         if !valid || !trailing_colon {
             // invalid
             self.i = start;
+            let x = unsafe { *self.buf.get_unchecked(0) };
+            self.buf.clear();
             Ok(Node::Two(
                 Node::Function(sym).into(),
                 if trailing_colon {
                     // assignment
-                    self.consume_assign(v[0], false)?
+                    self.consume_assign(x, false)?
                 } else {
                     // bare literal
-                    self.handle_literal(Node::Literal(v[0]))?
+                    self.handle_literal(Node::Literal(x))?
                 }
                 .into(),
             ))
@@ -339,7 +345,7 @@ impl<'a> Parser<'a> {
             for _ in start..self.i {
                 self.tokens.next();
             }
-            let assign = Assignment::Destruct(v);
+            let assign = Assignment::Destruct(self.buf.drain(..).collect());
             self.consume_assign_generic(assign)
         }
     }
@@ -366,28 +372,23 @@ impl<'a> Parser<'a> {
     }
 
     fn maybe_accessor(&mut self, head: AccessorHead<'a>) -> Status<Node<'a>> {
-        if self.next_if(TokenTag::Dot).is_some() {
+        // TODO: Support variadic accessing?
+        while self.next_if(TokenTag::Dot).is_some() {
             self.i += 1;
-            let mut build = Vec::new();
-            loop {
-                // TODO: Support variadic accessing?
-                if let Some(child) = self.next_if(TokenTag::Literal) {
-                    self.i += 1;
-                    build.push(child.1);
-                } else {
-                    return err!(Syntax, "Empty accessor");
-                }
-                if self.next_if(TokenTag::Dot).is_none() {
-                    break;
-                }
-                self.i += 1;
-            }
-            self.handle_literal(Node::Accessor(head, build))
-        } else {
+            let Some(&(_, lit)) = self.next_if(TokenTag::Literal) else {
+                return err!(Syntax, "Empty accessor");
+            };
+            self.i += 1;
+            self.buf.push(lit);
+        }
+        if self.buf.is_empty() {
             match head {
                 AccessorHead::Literal(head) => self.handle_literal(Node::Literal(head)),
                 AccessorHead::Internal(head) => self.handle_literal(Node::LiteralInternal(head)),
             }
+        } else {
+            let build = self.buf.drain(..).collect();
+            self.handle_literal(Node::Accessor(head, build))
         }
     }
 
@@ -529,18 +530,21 @@ impl<'a> Parser<'a> {
     }
 
     fn consume_primitive_string(&mut self, t: &'a str) -> Status<Node<'a>> {
-        let mut strings = vec![t];
+        // let mut strings = vec![t];
+        self.buf.push(t);
         while let Some((_, s)) = self.next_if(TokenTag::String) {
             self.i += 1;
-            strings.push(s);
+            self.buf.push(s);
         }
 
-        if strings.len() == 1 {
-            Ok(Node::PrimitiveString(List::string(strings[0])))
+        if self.buf.len() == 1 {
+            let x = unsafe { *self.buf.get_unchecked(0) };
+            self.buf.clear();
+            Ok(Node::PrimitiveString(List::string(x)))
         } else {
             Ok(Node::PrimitiveBoxes(Array::<Boxed>::from_vec(
-                strings
-                    .iter()
+                self.buf
+                    .drain(..)
                     .map(|s| scalar::boxed(&self.arena, List::string(s)))
                     .collect::<Status<std::rc::Rc<[Boxed]>>>()?,
             )))

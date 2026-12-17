@@ -83,13 +83,8 @@ impl<'a> Lexer<'a> {
     /// Entry function for tokenization
     #[inline]
     pub fn tokenize(&mut self) -> Status {
-        loop {
-            let status = self.consume_token();
-            match status {
-                Some(Ok(tok)) => self.tokens.push(tok),
-                Some(Err(e)) => return Err(e),
-                None => break,
-            }
+        while let Some(stat) = self.consume_token() {
+            self.tokens.push(stat?);
         }
         self.tokens.push((TokenTag::EOF, ""));
         Ok(())
