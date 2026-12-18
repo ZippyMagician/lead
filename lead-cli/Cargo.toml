@@ -11,12 +11,12 @@ include = [
 ]
 
 authors = ["Joshua Barnett <zippymagician1@gmail.com"]
-description = "Interpreter for the rewritten ayr golfing language"
+description = "Interpreter for the rewritten ayr array language"
 repository = "https://github.com/ZippyMagician/lead"
 readme = "../README.md"
 license = "Apache-2.0"
 
-categories = ["parser", "language", "ast", "interpreter"]
+categories = ["parser-implementations", "compilers", "mathematics", "command-line-utilities"]
 keywords = ["cli", "language", "interpreter", "lead", "ayr"]
 
 [[bin]]

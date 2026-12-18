@@ -16,12 +16,12 @@ include = [
 ]
 
 authors = ["Joshua Barnett <zippymagician1@gmail.com"]
-description = "Core package for lead-cli"
+description = "Core package for lead-cli -- lead array language"
 repository = "https://github.com/ZippyMagician/lead"
 readme = "lead/README.md"
 license = "Apache-2.0"
 
-categories = ["parser", "language", "ast", "interpreter"]
+categories = ["parser-implementations", "compilers", "mathematics"]
 keywords = ["parser", "language", "interpreter", "lead", "ayr"]
 
 [lib]
