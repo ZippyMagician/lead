@@ -22,7 +22,7 @@ readme = "lead/README.md"
 license = "Apache-2.0"
 
 categories = ["parser", "language", "ast", "interpreter"]
-keywords = ["ast", "parser", "golfing", "language", "interpreter", "lead", "ayr"]
+keywords = ["parser", "language", "interpreter", "lead", "ayr"]
 
 [lib]
 name = "lead_core"

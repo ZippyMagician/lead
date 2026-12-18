@@ -17,7 +17,7 @@ readme = "../README.md"
 license = "Apache-2.0"
 
 categories = ["parser", "language", "ast", "interpreter"]
-keywords = ["ast", "parser", "golfing", "language", "interpreter", "lead", "ayr"]
+keywords = ["cli", "language", "interpreter", "lead", "ayr"]
 
 [[bin]]
 name = "lead"
