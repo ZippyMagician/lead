@@ -3,10 +3,8 @@ name = "lead-cli"
 version = "1.1.0"
 edition = "2024"
 include = [
-    "../std/*",
     "../LICENSE",
     "../README.md",
-    "../specs/*",
     "./src/*",
     "Cargo.toml",
     "Cargo.lock",

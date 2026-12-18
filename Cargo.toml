@@ -8,6 +8,7 @@ include = [
     "std/*",
     "../LICENSE",
     "README.md",
+    "ffi/*",
     "specs/*",
     "src/*",
     "Cargo.toml",
