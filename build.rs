@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 fn main() -> std::io::Result<()> {
     let manifest = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
-    let std = manifest.join("../std");
+    let std = manifest.join("std");
 
     println!("cargo::rerun-if-changed={}", std.display());
     println!("cargo::rerun-if-changed=build.rs");

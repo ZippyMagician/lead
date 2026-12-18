@@ -2,6 +2,15 @@
 name = "lead-cli"
 version = "1.1.0"
 edition = "2024"
+include = [
+    "../std/*",
+    "../LICENSE",
+    "../README.md",
+    "../specs/*",
+    "./src/*",
+    "Cargo.toml",
+    "Cargo.lock",
+]
 
 authors = ["Joshua Barnett <zippymagician1@gmail.com"]
 description = "Interpreter for the rewritten ayr golfing language"
