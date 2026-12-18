@@ -3,6 +3,13 @@ Redesign + rewrite of `ayr`, a toy array language intended for code golfing. The
 
 See [the specs](./specs/README.md) for a more detailed guide on the language.
 
+## Installation
+Run
+```sh
+cargo install lead-cli
+```
+to directly install from <https://crates.io>. Alternatively, building from source is naturally available.
+
 ## Building
 Clone the repository to a local location. Run
 ```sh
