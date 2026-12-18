@@ -89,8 +89,17 @@ dependencies = [
 ]
 
 [[package]]
-name = "lead"
-version = "0.4.4"
+name = "lead-cli"
+version = "1.1.0"
+dependencies = [
+ "lead-core",
+ "mimalloc",
+ "rustyline",
+]
+
+[[package]]
+name = "lead-core"
+version = "0.5.0"
 dependencies = [
  "libffi",
  "libloading",
@@ -101,20 +110,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "lead-cli"
-version = "1.1.0"
-dependencies = [
- "lead",
- "mimalloc",
- "rustyline",
-]
-
-[[package]]
 name = "lead-wasm"
 version = "0.1.0"
 dependencies = [
  "console_error_panic_hook",
- "lead",
+ "lead-core",
  "typed-arena",
  "wasm-bindgen",
 ]

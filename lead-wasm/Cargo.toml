@@ -2,6 +2,7 @@
 name = "lead-wasm"
 version = "0.1.0"
 edition = "2024"
+publish = false
 
 [lib]
 name = "lead_wasm"
@@ -9,12 +10,12 @@ path = "src/lib.rs"
 crate-type = ["cdylib"]
 
 [dependencies]
+lead-core.workspace = true
 typed-arena = "2.0.2"
 wasm-bindgen = "0.2"
-lead = { path = "../lead", default-features = true, features = ["wasm"] }
 console_error_panic_hook = { version = "0.1.7", optional = true }
 
 [features]
-default = []
+default = ["lead-core/wasm"]
 wasm-debug = ["dep:console_error_panic_hook"]
 

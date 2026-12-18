@@ -1,8 +1,17 @@
 [package]
-name = "lead"
-version = "0.4.4"
+name = "lead-core"
+version = "0.5.0"
 edition = "2024"
 build = "build.rs"
+
+authors = ["Joshua Barnett <zippymagician1@gmail.com"]
+description = "Core package for lead-cli"
+repository = "https://github.com/ZippyMagician/lead"
+readme = "README.md"
+license = "Apache-2.0"
+
+categories = ["parser", "language", "ast", "interpreter"]
+keywords = ["ast", "parser", "golfing", "language", "interpreter", "lead", "ayr"]
 
 [lib]
 name = "lead_core"
