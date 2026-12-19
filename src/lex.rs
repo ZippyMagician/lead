@@ -121,7 +121,7 @@ impl<'a> Lexer<'a> {
         match chr {
             ':' => tok!(Colon, &self.input[start..start + 1]),
             '\'' => self.consume_string(start),
-            '`' => self.maybe_char(start),
+            '`' => self.maybe_word(start),
             '{' => {
                 if self.next_if(|c| c == '{').is_some() {
                     tok!(OpenCurly, &self.input[start..start + 2])
@@ -157,9 +157,13 @@ impl<'a> Lexer<'a> {
     }
 
     #[inline]
-    fn maybe_char(&mut self, start: usize) -> Status<Token<'a>> {
+    fn maybe_word(&mut self, start: usize) -> Status<Token<'a>> {
         if self.next_if(|c| c.is_ascii_alphabetic()).is_some() {
-            tok!(String, &self.input[start + 1..start + 2])
+            let mut end = start + 2;
+            while self.next_if(|c| c.is_ascii_alphabetic()).is_some() {
+                end += 1;
+            }
+            tok!(String, &self.input[start + 1..end])
         } else {
             self.consume_builtin(start)
         }
