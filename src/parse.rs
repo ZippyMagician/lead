@@ -94,6 +94,13 @@ pub enum Node<'a> {
     Two(Box<Node<'a>>, Box<Node<'a>>),
 }
 
+impl<'a> Node<'a> {
+    #[inline]
+    pub(crate) fn two(a: Node<'a>, b: Node<'a>) -> Self {
+        Self::Two(a.into(), b.into())
+    }
+}
+
 #[derive(Hash, PartialEq, Eq)]
 enum OpKey<'a> {
     Lit(&'a str),
@@ -236,7 +243,7 @@ impl<'a> Parser<'a> {
             }
             Literal => self.maybe_accessor(AccessorHead::Literal(t.1)),
             Newline | CloseParen | Tab => Ok(Node::Line),
-            OpenBracket => self.maybe_tag(),
+            OpenBracket => self.maybe_tag(t.1),
             OpenParen => self.consume_group(),
             OpenCurly => self.consume_block(TokenTag::CloseCurly),
             Colon => self.maybe_assign(),
@@ -245,7 +252,7 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn maybe_tag(&mut self) -> Status<Node<'a>> {
+    fn maybe_tag(&mut self, start: &'a str) -> Status<Node<'a>> {
         let sym = symbols::Symbol::get_symbol("[").unwrap().getfn();
 
         // A bit of a hack, but whatever
@@ -254,20 +261,22 @@ impl<'a> Parser<'a> {
         {
             self.i += 1;
             match next {
-                (TokenTag::CloseBracket, _) => self.consume_internal(),
-                (TokenTag::Newline, _) => {
-                    Ok(Node::Two(Node::Function(sym).into(), Node::Line.into()))
+                (TokenTag::CloseBracket, end)
+                    if end.as_ptr().addr() - start.as_ptr().addr() == 1 =>
+                {
+                    self.consume_internal()
                 }
-                (t, tag) if self.next_if(TokenTag::CloseBracket).is_some() => {
+                (TokenTag::Newline, _) => Ok(Node::two(Node::Function(sym), Node::Line)),
+                (t, tag)
+                    if *t != TokenTag::CloseBracket
+                        && self.next_if(TokenTag::CloseBracket).is_some() =>
+                {
                     self.i += 1;
                     self.consume_tag(*t, tag)
                 }
                 next => {
                     if let Some(next) = self.consume_node(next) {
-                        Ok(Node::Two(
-                            Node::Function(sym).into(),
-                            self.handle_literal(next?)?.into(),
-                        ))
+                        Ok(Node::two(Node::Function(sym), self.handle_literal(next?)?))
                     } else {
                         Ok(Node::Function(sym))
                     }

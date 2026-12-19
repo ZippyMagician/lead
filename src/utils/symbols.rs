@@ -425,6 +425,9 @@ pub(crate) fn pad_rank<T>(
 where
     T: Scalar,
 {
+    debug_assert!(!vr.is_empty(), "Empty list passed");
+    debug_assert!(vr.len() <= r.len(), "Padding too small");
+
     if vr == r {
         return Ok((v.to_vec(), SmallVec::from_slice(vr)));
     }

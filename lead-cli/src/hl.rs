@@ -103,7 +103,7 @@ fn not_rendered(out: &mut Vec<Token>, start: usize, g: &str) {
 #[inline]
 pub(crate) fn parse<'a>(src: &'a str, toks: &'a [(TokenTag, &'a str)]) -> Vec<Token> {
     let mut tokens = Vec::with_capacity(2 * toks.len());
-    let base = src.as_ptr() as usize;
+    let base = src.as_ptr().addr();
     let b = src.as_bytes();
 
     let mut i = 0;
@@ -113,7 +113,7 @@ pub(crate) fn parse<'a>(src: &'a str, toks: &'a [(TokenTag, &'a str)]) -> Vec<To
         if tag == TokenTag::EOF {
             break;
         }
-        let mut start = s.as_ptr() as usize - base;
+        let mut start = s.as_ptr().addr() - base;
         let mut end = start + s.len();
         if tag == TokenTag::String {
             let opener = b[start - 1];
@@ -138,29 +138,37 @@ pub(crate) fn parse<'a>(src: &'a str, toks: &'a [(TokenTag, &'a str)]) -> Vec<To
                 if matches!(toks[i + 1].0, TokenTag::Number | TokenTag::Float) {
                     i += 1;
                     let s = toks[i].1;
-                    end = s.as_ptr() as usize - base + s.len();
+                    end = s.as_ptr().addr() - base + s.len();
                 }
                 if i < toks.len() - 1 && matches!(toks[i + 1].0, TokenTag::Number | TokenTag::Float)
                 {
                     i += 1;
                     let s = toks[i].1;
-                    end = s.as_ptr() as usize - base + s.len();
+                    end = s.as_ptr().addr() - base + s.len();
                 }
 
                 if begin != i { Tag::Rank } else { Tag::Operator }
             }
             TokenTag::Operator => Tag::Operator,
             TokenTag::Tab | TokenTag::Newline => Tag::Whitespace,
-            TokenTag::OpenBracket if i < toks.len() - 2 => {
+            TokenTag::OpenBracket => {
+                // there's always newline + eof tokens
+                unsafe { std::hint::assert_unchecked(i + 2 < toks.len()) }
                 if toks[i + 1].0 == TokenTag::CloseBracket {
-                    i += if toks[i + 2].0 == TokenTag::Literal { 2 } else { 1 };
                     let s = toks[i].1;
-                    end = s.as_ptr() as usize - base + s.len();
-                    Tag::Internal
+                    let (_, e) = toks[i + 1];
+                    if e.as_ptr().addr() - s.as_ptr().addr() != 1 {
+                        Tag::Symbol
+                    } else {
+                        i += if toks[i + 2].0 == TokenTag::Literal { 2 } else { 1 };
+                        let s = toks[i].1;
+                        end = s.as_ptr().addr() - base + s.len();
+                        Tag::Internal
+                    }
                 } else if toks[i + 2].0 == TokenTag::CloseBracket {
                     i += 2;
                     let s = toks[i].1;
-                    end = s.as_ptr() as usize - base + s.len();
+                    end = s.as_ptr().addr() - base + s.len();
                     Tag::Tag
                 } else {
                     Tag::Symbol
