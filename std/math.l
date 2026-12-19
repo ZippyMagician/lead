@@ -6,5 +6,11 @@ gcd:{{
     (*/0=y):+x
     y v y|x
 }}
--- Scalar encoding
+-- LCM
+lcm:+&*%gcd
+-- Powerset, including empty and full
+pst:{{y#|.@1#:[]RANGEI-`~2^`#y}}
+-- Powerset, excluding empty and including full
+pst2:{{y#|.@1#:~_1+2^`#y}}
+-- '#:' that takes scalar left base
 encN::(]#0|\&<)($`&:{#:])
