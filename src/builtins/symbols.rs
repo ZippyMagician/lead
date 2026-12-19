@@ -1521,15 +1521,20 @@ pub(crate) fn mold(a: List, _: &Opts) -> Status<List> {
         }
     }
 
+    let last = rank.len() - 1;
     treat_as!(
         tag,
         flattened = lists
             .iter()
-            .map(|v| pad_rank((unsafe { v.treat_as_ref().list() }, v.rank()), &rank).unwrap())
+            .map(|v| {
+                let (v, r) = pad_rank((unsafe { v.treat_as_ref().list() }, v.rank()), &rank).unwrap();
+                rank[last] += unsafe { *r.get_unchecked(last) }; // SAFETY: r is same length as rank
+                v
+            })
             .flatten()
             .collect(),
         {
-            rank.push(flattened.len() / rank.iter().product::<usize>());
+            // rank.push(flattened.len() / rank.iter().product::<usize>());
             Ok(List::from(Array::new(flattened, rank.len(), rank)))
         }
     )

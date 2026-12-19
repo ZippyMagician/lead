@@ -162,29 +162,28 @@ pub(crate) fn table<T: Scalar>(a: Array<T>, b: Array<T>) -> Status<Array<T>> {
             v.extend(b.list());
             Ok(())
         })?;
-        let mut r = SmallVec::from(a.rank());
+        let mut r = SmallVec::from_slice(a.rank());
         r.push(2);
         return Ok(Array::new(v, a.dims() + 1, r));
     }
 
     let dims = usize::max(a.dims(), b.dims());
     let mut rank = SmallVec::with_capacity(dims);
-    for i in 0..dims {
-        rank.push(usize::max(*a.rank().get(i).unwrap_or(&1), *b.rank().get(i).unwrap_or(&1)));
+    for i in 0..dims - 1 {
+        rank.push(*a.rank().get(i).unwrap_or(&1).max(b.rank().get(i).unwrap_or(&1)));
     }
 
-    let size: usize = rank.iter().product();
-    let v = build_rc(size * 2, |v| unsafe {
+    rank.push(a.rank().get(dims - 1).unwrap_or(&1) + b.rank().get(dims - 1).unwrap_or(&1));
+    let v = build_rc(rank.iter().product(), |v| unsafe {
         // SAFETY: It will always be valid for non-boxes
         if const { T::TYPE != b'X' } {
-            v.extend_iter(pad_rank((a.list(), a.rank()), &rank).unwrap_unchecked());
-            v.extend_iter(pad_rank((b.list(), b.rank()), &rank).unwrap_unchecked());
+            v.extend_iter(pad_rank((a.list(), a.rank()), &rank).unwrap_unchecked().0);
+            v.extend_iter(pad_rank((b.list(), b.rank()), &rank).unwrap_unchecked().0);
         } else {
-            v.extend_iter(pad_rank((a.list(), a.rank()), &rank)?);
-            v.extend_iter(pad_rank((b.list(), b.rank()), &rank)?);
+            v.extend_iter(pad_rank((a.list(), a.rank()), &rank)?.0);
+            v.extend_iter(pad_rank((b.list(), b.rank()), &rank)?.0);
         }
         Ok(())
     })?;
-    rank.push(2);
-    Ok(Array::new(v, rank.len(), rank))
+    Ok(Array::new(v, dims, rank))
 }

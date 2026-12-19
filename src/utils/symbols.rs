@@ -1,7 +1,8 @@
 use super::error::Status;
+use crate::types::list::INLINE_SIZE;
 use crate::types::scalar::Scalar;
 
-use smallvec::{SmallVec, smallvec};
+use smallvec::SmallVec;
 
 macro_rules! for_0 {
     // NOTE: For some reason beyond my understanding, there are cases where
@@ -418,38 +419,40 @@ macro_rules! treat_as {
 
 pub(crate) use treat_as;
 
-pub(crate) fn pad_rank<T>((v, vr): (&[T], &[usize]), r: &[usize]) -> Status<Vec<T>>
+pub(crate) fn pad_rank<T>(
+    (v, vr): (&[T], &[usize]), r: &[usize],
+) -> Status<(Vec<T>, SmallVec<[usize; INLINE_SIZE]>)>
 where
     T: Scalar,
 {
     if vr == r {
-        return Ok(v.to_vec());
+        return Ok((v.to_vec(), SmallVec::from_slice(vr)));
     }
 
-    let rank: SmallVec<[usize; 4]> =
-        r.iter().enumerate().map(|(i, r)| usize::max(*r, *vr.get(i).unwrap_or(&1))).collect();
+    let dims = r.len();
+    let mut rank = SmallVec::from_slice(r);
+    rank[dims - 1] = *vr.get(dims - 1).unwrap_or(&1);
 
-    // Could probably do this with scan, but can't be bothered refactoring
-    // took me long enough to get this working when I wrote the typescript
-    // interepreter anyways
-    let mut off: SmallVec<[usize; 4]> = smallvec![1; rank.len()];
-    let mut noff: SmallVec<[usize; 4]> = smallvec![1; rank.len()];
-    for i in 1..rank.len() {
-        off[i] = off[i - 1] * vr.get(i - 1).unwrap_or(&1);
-        noff[i] = noff[i - 1] * rank[i - 1];
-    }
+    let offs: SmallVec<[_; INLINE_SIZE]> = std::iter::once((1, 1))
+        .chain((1..dims).scan((1, 1), |(old, new), i| {
+            *old *= vr.get(i - 1).unwrap_or(&1);
+            *new *= rank[i - 1];
+            Some((*old, *new))
+        }))
+        .collect();
 
-    let nlen: usize = r.iter().product();
+    let nlen = rank.iter().product();
     let mut b = vec![T::get_fill()?; nlen];
     for i in 0..v.len() {
         let mut j = 0;
-        for k in 0..rank.len() {
-            j += i / off[k] % vr.get(k).unwrap_or(&1) * noff[k];
+        for k in 0..dims {
+            let (off, noff) = offs[k];
+            j += i / off % vr.get(k).unwrap_or(&1) * noff;
         }
         b[j] = v[i];
     }
 
-    Ok(b)
+    Ok((b, rank))
 }
 
 #[repr(C)]

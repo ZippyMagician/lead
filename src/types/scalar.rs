@@ -7,10 +7,12 @@ use std::ops::*;
 
 use super::Type;
 use super::list::{Array, List};
-use crate::utils::error::{Status, err};
-use crate::utils::{Arena, display_boxed, fmt_float, fmt_num};
 
-use ordered_float::OrderedFloat;
+use crate::utils::{self, Arena, display_boxed, fmt_float, fmt_num};
+use utils::error::{Status, err};
+use utils::number::ZERO;
+
+use ordered_float::{FloatCore, OrderedFloat};
 use typed_arena;
 
 // NOTE: Drop Arena/Copy bound, change `Boxed` type to wrap `Rc`, maybe? Or roll a custom
@@ -65,9 +67,16 @@ impl Scalar for i64 {
 
     #[inline(always)]
     fn to_float(&self) -> Status<OrderedFloat<f64>> {
-        (self.unsigned_abs() <= 1 << 53)
-            .then(|| Ok(OrderedFloat(*self as f64)))
-            .unwrap_or_else(|| err!(Value, format!("'{self}' is not valid as [`F].")))
+        (self.unsigned_abs() <= 1 << 53).then(|| Ok(OrderedFloat(*self as f64))).unwrap_or_else(
+            || {
+                Ok(if self.signum() == 1 {
+                    OrderedFloat::infinity()
+                } else {
+                    OrderedFloat::neg_infinity()
+                })
+            },
+        )
+        // .unwrap_or_else(|| err!(Value, format!("'{self}' is not valid as [`F].")))
     }
 
     #[inline(always)]
@@ -118,9 +127,12 @@ impl Scalar for OrderedFloat<f64> {
     fn to_num(&self) -> Status<i64> {
         if self.0 >= -9223372036854775808.0 && self.0 < 9223372036854775808.0 {
             Ok(self.0 as i64)
+        } else if self.signum() > ZERO {
+            Ok(i64::MAX)
         } else {
-            err!(NaN, "'{self}' is not valid as [`I].")
+            Ok(i64::MIN)
         }
+        // err!(NaN, format!("'{self}' is not valid as [`I]."))
     }
 
     #[inline(always)]
@@ -136,7 +148,7 @@ impl Scalar for OrderedFloat<f64> {
     #[inline(always)]
     fn to_char(&self) -> Status<u8> {
         if self.fract() == 0. {
-            let u: i32 = self.floor() as i128 as i32;
+            let u: i32 = self.0.floor() as i128 as i32;
             if u >= 0 && u < 256 { Ok(u as u8) } else { err!(Value, "Invalid [`C].") }
         } else {
             err!(Value, "[`F] is not a whole number, cannot convert to [`C].")
