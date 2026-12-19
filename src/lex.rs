@@ -183,6 +183,7 @@ impl<'a> Lexer<'a> {
             }
         } else if chr == '_'
             && let Some((_, c)) = self.chars.peek()
+            && !matches!(c, '0'..='9' | 'e')
             && Self::valid_lit_chr(*c)
         {
             self.consume_lit(chr, start)
