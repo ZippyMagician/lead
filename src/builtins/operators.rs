@@ -153,22 +153,13 @@ pub fn otherwise(l: Type, b: Type, _: &Arena, _: &Scope) -> Status<Function> {
 
     if b.is_instant() {
         Ok(function!(99, [99, 99], move |a, bb, o| {
-            let mut f = f.clone();
             if let Some(bb) = bb {
-                if o.rd != [99, 99] {
-                    std::hint::cold_path();
-                    f = f.apply_rd(o.rd);
-                }
-                match f.dyadic_call(o.a, o.s, a, bb) {
+                match f.apply_rd(o.rd).dyadic_call(o.a, o.s, a, bb) {
                     Err(_) => Ok(b.clone()),
                     ok => ok,
                 }
             } else {
-                if o.rm != 99 {
-                    std::hint::cold_path();
-                    f = f.apply_rm(o.rm);
-                }
-                match f.monadic_call(o.a, o.s, a) {
+                match f.apply_rm(o.rm).monadic_call(o.a, o.s, a) {
                     Err(_) => Ok(b.clone()),
                     ok => ok,
                 }
@@ -288,19 +279,25 @@ pub(crate) fn repeat_until(l: Type, r: Type, _: &Arena, _: &Scope) -> Status<Fun
         }
 
         Ok(function!(99, [99, 99], move |mut a, b, o| {
-            let mut f = f.clone();
+            let applied;
             if let Some(mut b) = b {
-                if o.rd != [99, 99] {
-                    f = f.apply_rd(o.rd);
-                }
+                let f = if o.rd != [99, 99] {
+                    applied = f.apply_rd(o.rd);
+                    &applied
+                } else {
+                    &f
+                };
                 for _ in 0..count {
                     b = f.dyadic_call(o.a, o.s, a.clone(), b)?;
                 }
                 Ok(b)
             } else {
-                if o.rm != 99 {
-                    f = f.apply_rm(o.rm);
-                }
+                let f = if o.rm != 99 {
+                    applied = f.apply_rm(o.rm);
+                    &applied
+                } else {
+                    &f
+                };
                 for _ in 0..count {
                     a = f.monadic_call(o.a, o.s, a)?;
                 }
@@ -316,11 +313,14 @@ pub(crate) fn repeat_until(l: Type, r: Type, _: &Arena, _: &Scope) -> Status<Fun
         }
 
         Ok(function!(99, [99, 99], move |a, b, o| {
-            let mut f = f.clone();
+            let applied;
             if let Some(b) = b {
-                if o.rd != [99, 99] {
-                    f = f.apply_rd(o.rd);
-                }
+                let f = if o.rd != [99, 99] {
+                    applied = f.apply_rd(o.rd);
+                    &applied
+                } else {
+                    &f
+                };
                 let v = build_rc(counts.len(), |v| {
                     for &count in counts.iter() {
                         let mut b = b.clone();
@@ -333,9 +333,12 @@ pub(crate) fn repeat_until(l: Type, r: Type, _: &Arena, _: &Scope) -> Status<Fun
                 })?;
                 Ok(Type::List(List::Boxes(Array::new(v, 1, smallvec![counts.len()]))))
             } else {
-                if o.rm != 99 {
-                    f.apply_rm(o.rm);
-                }
+                let f = if o.rm != 99 {
+                    applied = f.apply_rm(o.rm);
+                    &applied
+                } else {
+                    &f
+                };
                 let v = build_rc(counts.len(), |v| {
                     for &count in counts.iter() {
                         let mut a = a.clone();
@@ -352,11 +355,14 @@ pub(crate) fn repeat_until(l: Type, r: Type, _: &Arena, _: &Scope) -> Status<Fun
     } else if r.is_function() {
         let cond = unsafe { r.as_function_unchecked().clone() };
         Ok(function!(99, [99, 99], move |mut a, b, o| {
-            let mut f = f.clone();
+            let applied;
             if let Some(b) = b {
-                if o.rd != [99, 99] {
-                    f = f.apply_rd(o.rd);
-                }
+                let f = if o.rd != [99, 99] {
+                    applied = f.apply_rd(o.rd);
+                    &applied
+                } else {
+                    &f
+                };
                 let mut p = f.dyadic_call(o.a, o.s, a, b.clone())?;
                 loop {
                     let list = cond.monadic_call(o.a, o.s, p.clone())?.to_list()?;
@@ -367,10 +373,13 @@ pub(crate) fn repeat_until(l: Type, r: Type, _: &Arena, _: &Scope) -> Status<Fun
                 }
                 Ok(p)
             } else {
+                let f = if o.rm != 99 {
+                    applied = f.apply_rm(o.rm);
+                    &applied
+                } else {
+                    &f
+                };
                 let mut p;
-                if o.rm != 99 {
-                    f = f.apply_rm(o.rm);
-                }
                 loop {
                     p = a.clone();
                     a = f.monadic_call(o.a, o.s, a)?;

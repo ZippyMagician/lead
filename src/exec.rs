@@ -481,8 +481,7 @@ impl Exec {
             .reference
             .as_ref()
             .ok_or_else(|| err!(Domain, "Use of reserved keyword 'xx'/'yy'."; ?))?;
-        let o =
-            c.o.as_ref().ok_or_else(|| err!(Domain, "Missing operand(s) for block."; ?))?;
+        let o = c.o.as_ref().ok_or_else(|| err!(Domain, "Missing operand(s) for block."; ?))?;
         if left {
             Ok(o.l.clone())
         } else {
@@ -494,17 +493,12 @@ impl Exec {
     fn exec_operator<'a>(
         &mut self, o: OpHead, l: Node<'a>, r: Option<Node<'a>>,
     ) -> Status<Function> {
+        let l = self.maybe_instant(l)?;
+        let r = r.map_or(Ok(None), |n| self.maybe_instant(n).map(Some))?;
+
         match o {
-            OpHead::Operator(o) => o.getop(
-                self.maybe_instant(l)?,
-                r.map_or(Ok(None), |n| self.maybe_instant(n).map(Some))?,
-                &self.arena,
-                &self.scope,
-            ),
-            OpHead::Callable(c) => Ok(c.bind(
-                self.maybe_instant(l)?,
-                r.map_or(Ok(None), |n| self.maybe_instant(n).map(Some))?,
-            )),
+            OpHead::Operator(o) => o.getop(l, r, &self.arena, &self.scope),
+            OpHead::Callable(c) => Ok(c.bind(l, r)),
             OpHead::Assigned(Assignment::Literal(lit)) => {
                 let c = self
                     .scope
@@ -517,10 +511,7 @@ impl Exec {
                     .ok_or_else(
                         || err!(Internal, "Interpreter bug @ exec.rs, Exec::exec_operator"; ?),
                     )?;
-                Ok(c.bind(
-                    self.maybe_instant(l)?,
-                    r.map_or(Ok(None), |n| self.maybe_instant(n).map(Some))?,
-                ))
+                Ok(c.bind(l, r))
             }
             OpHead::Assigned(Assignment::Internal(i)) => {
                 let s = self.scope.borrow();
@@ -528,13 +519,7 @@ impl Exec {
                 let Ok(Type::Function(Function::Callable(c, _))) = it.get(i) else {
                     return err!(Internal, "Interpreter bug @ exec.rs, Exec::exec_operator.");
                 };
-                let c = c.clone();
-                drop(it);
-                drop(s);
-                Ok(c.bind(
-                    self.maybe_instant(l)?,
-                    r.map_or(Ok(None), |n| self.maybe_instant(n).map(Some))?,
-                ))
+                Ok(c.bind(l, r))
             }
             OpHead::Assigned(Assignment::Accessor(head, body)) => {
                 let s = self.scope.borrow();
@@ -546,12 +531,7 @@ impl Exec {
                         })
                         .flatten()
                         .ok_or_else(|| err!(Internal, "Interpreter bug @ exec.rs, Exec::exec_operator"; ?))?;
-                        let c = c.clone();
-                        drop(s);
-                        Ok(c.bind(
-                            self.maybe_instant(l)?,
-                            r.map_or(Ok(None), |n| self.maybe_instant(n).map(Some))?,
-                        ))
+                        Ok(c.bind(l, r))
                     }
                     AccessorHead::Internal(i) => {
                         let it = s.internals.borrow();
@@ -564,13 +544,7 @@ impl Exec {
                                 "Interpreter bug @ exec.rs, Exec::exec_operator."
                             );
                         };
-                        let c = c.clone();
-                        drop(it);
-                        drop(s);
-                        Ok(c.bind(
-                            self.maybe_instant(l)?,
-                            r.map_or(Ok(None), |n| self.maybe_instant(n).map(Some))?,
-                        ))
+                        Ok(c.bind(l, r))
                     }
                 }
             }
@@ -633,15 +607,15 @@ impl Exec {
                     .reference
                     .as_ref()
                     .ok_or_else(|| err!(Domain, "Use of reserved keyword 'xx'."; ?))?;
-                f = v.o.as_ref().unwrap().l.clone().to_function()?;
+                f = v.o.as_ref().unwrap().l.as_function()?.clone();
             } else if matches!(n, Node::BlockOpR) {
                 let (v, _) = self
                     .reference
                     .as_ref()
                     .ok_or_else(|| err!(Domain, "Use of reserved keyword 'yy'."; ?))?;
-                f = v.o.as_ref().unwrap().r.clone().unwrap().to_function()?;
+                f = v.o.as_ref().unwrap().r.as_ref().unwrap().as_function()?.clone();
             } else if let Node::LiteralInternal(s) = n {
-                f = self.scope.borrow().internals.borrow().get(s)?.clone().to_function()?;
+                f = self.scope.borrow().internals.borrow().get(s)?.as_function()?.clone();
             } else if let Node::Group(g) = n {
                 f = self.exec_train(g)?;
             } else if let Node::Accessor(AccessorHead::Literal(head), body) = n {
@@ -707,11 +681,11 @@ impl Exec {
         let group = Node::Group(body);
         if utils::is_instant(&group, &self.scope) {
             let list = self.exec_instant(group)?;
+            self.exec_instant_assignment(head, list.clone())?;
             if preserve_instant {
                 // Preserves when used
-                self.right = Some(list.clone());
+                self.right = Some(list);
             }
-            self.exec_instant_assignment(head, list)?;
         } else {
             // SAFETY: This is set as a `Node::Group` a few lines ago
             let Node::Group(body) = group else { unsafe { unreachable_unchecked() } };
@@ -721,8 +695,7 @@ impl Exec {
             if let Assignment::Literal(head) = head {
                 self.scope.borrow_mut().set_function(head, res);
             } else if let Assignment::Accessor(AccessorHead::Literal(head), body) = head {
-                let s = self.scope.clone();
-                let mut sc = s.borrow_mut();
+                let mut sc = self.scope.borrow_mut();
                 let m = sc.get_mut(head)?.as_map_mut()?;
                 let last = if body.len() == 1 {
                     m

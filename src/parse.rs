@@ -506,36 +506,33 @@ impl<'a> Parser<'a> {
     }
 
     fn op_arity_accessor(&self, head: &AccessorHead<'a>, body: &[&'a str]) -> Option<u8> {
-        use std::ops::Not;
         if !OPS_DEFINED.get() {
             return None;
         }
 
-        self.ops_store
-            .is_empty()
-            .not()
+        let cached = (!self.ops_store.is_empty())
             .then(|| self.ops_store.get(&OpKey::Acc(acc_key(head, body))).copied())
-            .flatten()
-            .or_else(|| {
-                if let Ok(Function::Callable(c, _)) = match head {
-                    AccessorHead::Literal(l) => {
-                        let s = self.scope.borrow();
-                        s.with(l, |t| {
-                            t.as_map()?.get_into(&body[0], &body[1..])?.as_function().cloned()
-                        })?
-                    }
-                    AccessorHead::Internal(l) => {
-                        let s = self.scope.borrow();
-                        let it = s.internals.borrow();
-                        let map = it.get(l).ok()?.as_map().ok()?;
-                        map.get_into(&body[0], &body[1..]).ok()?.as_function().cloned()
-                    }
-                } {
-                    (c.a > 0).then_some(c.a)
-                } else {
-                    None
-                }
-            })
+            .flatten();
+
+        cached.or_else(|| match head {
+            AccessorHead::Literal(l) => {
+                let s = self.scope.borrow();
+                s.with(l, |t| {
+                    t.as_map()?.get_into(&body[0], &body[1..])?.as_function().map(|f| f.op_arity())
+                })?
+                .ok()?
+            }
+            AccessorHead::Internal(l) => {
+                let s = self.scope.borrow();
+                let it = s.internals.borrow();
+                let map = it.get(l).ok()?.as_map().ok()?;
+                map.get_into(&body[0], &body[1..])
+                    .ok()?
+                    .as_function()
+                    .ok()
+                    .and_then(|f| f.op_arity())
+            }
+        })
     }
 
     fn consume_primitive_string(&mut self, t: &'a str) -> Status<Node<'a>> {

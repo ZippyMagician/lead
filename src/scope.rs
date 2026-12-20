@@ -22,7 +22,7 @@ pub fn new_scope() -> Scope {
 thread_local! {
     /// For leaking to static strs :-). Could just fully leak it, but this is to ensure there aren't
     /// duplicate `str` slices being leaked.
-    // NOTE: Cannot be `const` until <https://github.com/rust-lang/rust/issues/118304> 
+    // NOTE: Cannot be `const` until <https://github.com/rust-lang/rust/issues/118304>
     // is stabilized. That is, `#[derive_const(Default)]`
     static NAMES: RefCell<FxHashSet<&'static str>> = RefCell::new(FxHashSet::default());
     /// For `Guard`, used by `Callable`... ran into some annoying bugs with values being lost
@@ -91,10 +91,7 @@ impl ScopeInternal {
 
     pub fn op_arity(&self, name: &str) -> Option<u8> {
         match self.env.get(name) {
-            Some(Type::Function(Function::Callable(c, _))) => match c.a {
-                0 => None,
-                a => Some(a),
-            },
+            Some(Type::Function(f)) => f.op_arity(),
             Some(_) => None,
             None => self.parent.as_ref()?.borrow().op_arity(name),
         }

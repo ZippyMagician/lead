@@ -99,10 +99,7 @@ impl Internals {
     #[inline]
     pub(crate) fn op_arity(&self, name: &str) -> Option<u8> {
         match self.map.get(name) {
-            Some(Type::Function(Function::Callable(c, _))) => match c.a {
-                0 => None,
-                a => Some(a),
-            },
+            Some(Type::Function(f)) => f.op_arity(),
             _ => None,
         }
     }

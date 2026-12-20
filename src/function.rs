@@ -94,25 +94,6 @@ impl Builtin {
     }
 
     #[inline]
-    pub fn with_rm(mut self, rm: u8) -> Self {
-        self.r.m = rm;
-        self
-    }
-
-    #[inline]
-    pub fn with_rd(mut self, rd: [u8; 2]) -> Self {
-        self.r.d = rd;
-        self
-    }
-
-    #[inline]
-    pub fn with_r(mut self, rm: u8, rd: [u8; 2]) -> Self {
-        self.r.m = rm;
-        self.r.d = rd;
-        self
-    }
-
-    #[inline]
     pub fn set_rank(&mut self, rank: Rank) {
         self.r = rank;
     }
@@ -395,7 +376,15 @@ impl Function {
     }
 
     #[inline]
-    pub fn build_opts<'a>(rm: u8, rd: [u8; 2], a: &'a Arena, s: &'a Scope) -> Opts<'a> {
+    pub fn op_arity(&self) -> Option<u8> {
+        match self {
+            Self::Callable(c, _) if c.a > 0 => Some(c.a),
+            _ => None,
+        }
+    }
+
+    #[inline]
+    fn build_opts<'a>(rm: u8, rd: [u8; 2], a: &'a Arena, s: &'a Scope) -> Opts<'a> {
         Opts { rm, rd, a, s }
     }
 
@@ -404,24 +393,6 @@ impl Function {
         match self {
             Self::Builtin(Builtin { s: WrappedDef::Symbol(s), .. }) => Some(*s),
             _ => None,
-        }
-    }
-
-    #[inline]
-    pub fn rm(&self) -> u8 {
-        match self {
-            Self::Builtin(b) => b.r.m,
-            Self::Derived(_, r) => r.m,
-            Self::Callable(_, r) => r.m,
-        }
-    }
-
-    #[inline]
-    pub fn rd(&self) -> [u8; 2] {
-        match self {
-            Self::Builtin(b) => b.r.d,
-            Self::Derived(_, r) => r.d,
-            Self::Callable(_, r) => r.d,
         }
     }
 
