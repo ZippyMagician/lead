@@ -1025,9 +1025,9 @@ macro_rules! impl_display {
                             if self.dims() == 1 {
                                 write!(f, "{}", word)?;
                             } else {
-                                write!(f, "{}{}", " ".repeat(x - word.len()), word)?;
+                                write!(f, "{}{}", " ".repeat(x - word.chars().count()), word)?;
                             }
-                            if col < cols - 1 {
+                            if col + 1 != cols {
                                 write!(f, " ")?;
                             }
                         }
