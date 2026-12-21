@@ -419,6 +419,7 @@ macro_rules! treat_as {
 
 pub(crate) use treat_as;
 
+// NOTE: Expects `r.len() > 1`
 pub(crate) fn pad_rank<T>(
     (v, vr): (&[T], &[usize]), r: &[usize],
 ) -> Status<(Vec<T>, SmallVec<[usize; INLINE_SIZE]>)>

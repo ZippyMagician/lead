@@ -167,7 +167,7 @@ pub(crate) fn table<T: Scalar>(a: Array<T>, b: Array<T>) -> Status<Array<T>> {
         return Ok(Array::new(v, a.dims() + 1, r));
     }
 
-    let dims = usize::max(a.dims(), b.dims());
+    let dims = a.dims().max(b.dims()).max(2);
     let mut rank = SmallVec::with_capacity(dims);
     for i in 0..dims - 1 {
         rank.push(*a.rank().get(i).unwrap_or(&1).max(b.rank().get(i).unwrap_or(&1)));

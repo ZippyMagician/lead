@@ -1522,22 +1522,40 @@ pub(crate) fn mold(a: List, _: &Opts) -> Status<List> {
     }
 
     let last = rank.len() - 1;
-    treat_as!(
-        tag,
-        flattened = lists
-            .iter()
-            .map(|v| {
-                let (v, r) = pad_rank((unsafe { v.treat_as_ref().list() }, v.rank()), &rank).unwrap();
-                rank[last] += unsafe { *r.get_unchecked(last) }; // SAFETY: r is same length as rank
-                v
-            })
-            .flatten()
-            .collect(),
-        {
-            // rank.push(flattened.len() / rank.iter().product::<usize>());
-            Ok(List::from(Array::new(flattened, rank.len(), rank)))
-        }
-    )
+    // 1 dimensional lists don't need padding
+    if last == 0 {
+        treat_as!(
+            tag,
+            flattened = lists
+                .iter()
+                .map(|v| unsafe { v.treat_as_ref().list() })
+                .flatten()
+                .copied()
+                .collect(),
+            {
+                let len = flattened.len();
+                Ok(List::from(Array::new(flattened, 1, smallvec![len])))
+            }
+        )
+    } else {
+        treat_as!(
+            tag,
+            flattened = lists
+                .iter()
+                .map(|v| {
+                    let (v, r) =
+                        pad_rank((unsafe { v.treat_as_ref().list() }, v.rank()), &rank).unwrap();
+                    rank[last] += unsafe { *r.get_unchecked(last) }; // SAFETY: r is same length as rank
+                    v
+                })
+                .flatten()
+                .collect(),
+            {
+                // rank.push(flattened.len() / rank.iter().product::<usize>());
+                Ok(List::from(Array::new(flattened, rank.len(), rank)))
+            }
+        )
+    }
 }
 
 // semicolond | ; | 99, 99 | Table
