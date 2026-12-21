@@ -1130,7 +1130,7 @@ pub(super) fn shuffle(a: List, o: &Opts) -> Status<List> {
 }
 #[cfg(not(feature = "rand"))]
 pub(super) fn shuffle(_: List, _: &Opts) -> Status<List> {
-    err!(Internal, "'?:' 'rand' feature disabled.");
+    err!(Internal, "'?:' 'rand' feature disabled.")
 }
 
 // questioncolond | ?: | 99, 99 | Without
@@ -1166,7 +1166,7 @@ pub(super) fn roll(a: List, o: &Opts) -> Status<List> {
 }
 #[cfg(not(feature = "rand"))]
 pub(super) fn roll(_: List, _: &Opts) -> Status<List> {
-    err!(Internal, "'?.' 'rand' feature disabled.");
+    err!(Internal, "'?.' 'rand' feature disabled.")
 }
 
 // questiondotd | ?. | 0, 99 | Deal
@@ -1210,7 +1210,7 @@ pub(super) fn deal(a: List, b: List, o: &Opts) -> Status<List> {
 }
 #[cfg(not(feature = "rand"))]
 pub(super) fn deal(_: List, _: List, _: &Opts) -> Status<List> {
-    err!(Internal, "'?.' 'rand' feature disabled.");
+    err!(Internal, "'?.' 'rand' feature disabled.")
 }
 
 macro_rules! equalm_return {
