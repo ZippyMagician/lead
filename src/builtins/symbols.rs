@@ -10,6 +10,7 @@ use crate::array::cast::Castable;
 use crate::array::each;
 use crate::array::manip;
 use crate::array::ord;
+use crate::array::rand::{shuffle_inner_upto, shuffle_upto};
 
 use crate::function::Opts;
 use crate::types::Type;
@@ -26,6 +27,7 @@ use utils::symbols::*;
 use List::*;
 
 use ordered_float::{Float, OrderedFloat};
+use rand::RngExt;
 use smallvec::{SmallVec, smallvec};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,6 +77,8 @@ pub enum Symbol {
     RightBracket,
     /// `?`
     Question,
+    /// `?.`
+    QuestionDot,
     /// `=`
     Equal,
     /// `~`
@@ -1093,6 +1097,60 @@ pub(super) fn group(a: List, b: List, o: &Opts) -> Status<List> {
     } else {
         List::unranked(&o.a, dims, &rank, build)
     }
+}
+
+// questiondotm | ?. | 0 | Roll
+pub(super) fn roll(a: List, o: &Opts) -> Status<List> {
+    let mut v = Vec::with_capacity(a.len());
+    let mut rng = rand::rng();
+    iter_ints!(a, |it| for num in it {
+        match num {
+            0 => v.push(Array::scalar(rng.random::<bool>())),
+            1 => v.push(Array::scalar(OrderedFloat(rng.random::<f64>()))),
+            n => v.push(Array::scalar(rng.random_range(0..n))),
+        }
+    });
+
+    List::unranked(&o.a, 0, a.rank(), v)
+}
+
+// questiondotd | ?. | 0, 99 | Deal
+pub(super) fn deal(a: List, b: List, o: &Opts) -> Status<List> {
+    if a.is_empty() {
+        cold_path();
+        return Ok(b);
+    } else if o.rd[0] != 0 {
+        cold_path();
+        return err!(Domain, "'?.' left rank must be 0.");
+    }
+
+    let mut rng = rand::rng();
+    maybe_apply!([within] o, a, b, {
+        let m = iter_ints!(a, |it| it.next().unwrap());
+        if b.is_scalar() {
+            let n = iter_ints!(b, |it| it.next().unwrap());
+            if 0 > m || m > n {
+                cold_path();
+                return err!(Domain, format!("'?.' invalid bounds: {m} ?. {n}"));
+            }
+            let m = m as usize;
+
+            // NOTE: Range always exclusive, starts from '0' irregardless of `[]RANGEI`
+            let Ok(Integers(range)) = Array::<i64>::range(0, n, false, false) else {
+                unreachable!();
+            };
+            shuffle_inner_upto(&mut rng, range, 0, m).map(Integers)
+        } else {
+            let last = b.dims() - 1;
+            if 0 > m || m as usize > b.rank()[last] {
+                cold_path();
+                return err!(Domain, format!("'?.' invalid deal count: '{m}'"));
+            }
+            let m = m as usize;
+
+            shuffle_upto(&mut rng, b, last, m)
+        }
+    })
 }
 
 macro_rules! equalm_return {

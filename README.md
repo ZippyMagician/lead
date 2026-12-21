@@ -87,6 +87,7 @@ To keep track
 - `rustc_hash`: provides `FxHashBuilder` for maps, which is more performant, albeit not cryptographically secure. Only used for the environment literals.
 - `smallvec`: rank located on the stack for 1-2 dimensional arrays, which is pretty standard
 - `typed-arena`: nice simple arena allocator that the `Heap` type wraps for collecting + freeing boxes
+- `rand`: `std::random` is nightly
 #### `lead-cli`
 - `mimalloc`: faster allocation algorithm then the default
 - `rustyline`: provides a wrapper around readline features
