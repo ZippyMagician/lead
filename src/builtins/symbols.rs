@@ -1104,6 +1104,7 @@ pub(super) fn group(a: List, b: List, o: &Opts) -> Status<List> {
 }
 
 // questioncolonm | ?: | 99 | Shuffle
+#[cfg(feature = "rand")]
 pub(super) fn shuffle(a: List, o: &Opts) -> Status<List> {
     if a.is_empty() || o.rm == 0 {
         cold_path();
@@ -1127,6 +1128,10 @@ pub(super) fn shuffle(a: List, o: &Opts) -> Status<List> {
         })
     }
 }
+#[cfg(not(feature = "rand"))]
+pub(super) fn shuffle(_: List, _: &Opts) -> Status<List> {
+    err!(Internal, "'?:' 'rand' feature disabled.");
+}
 
 // questioncolond | ?: | 99, 99 | Without
 // NOTE: Lazy implementation, could be better
@@ -1145,6 +1150,7 @@ pub(super) fn without(a: List, b: List, o: &Opts) -> Status<List> {
 }
 
 // questiondotm | ?. | 0 | Roll
+#[cfg(feature = "rand")]
 pub(super) fn roll(a: List, o: &Opts) -> Status<List> {
     let mut v = Vec::with_capacity(a.len());
     let mut rng = rand::rng();
@@ -1158,8 +1164,13 @@ pub(super) fn roll(a: List, o: &Opts) -> Status<List> {
 
     List::unranked(&o.a, 0, a.rank(), v)
 }
+#[cfg(not(feature = "rand"))]
+pub(super) fn roll(_: List, _: &Opts) -> Status<List> {
+    err!(Internal, "'?.' 'rand' feature disabled.");
+}
 
 // questiondotd | ?. | 0, 99 | Deal
+#[cfg(feature = "rand")]
 pub(super) fn deal(a: List, b: List, o: &Opts) -> Status<List> {
     if a.is_empty() {
         cold_path();
@@ -1196,6 +1207,10 @@ pub(super) fn deal(a: List, b: List, o: &Opts) -> Status<List> {
             shuffle_upto(&mut rng, b, last, m)
         }
     })
+}
+#[cfg(not(feature = "rand"))]
+pub(super) fn deal(_: List, _: List, _: &Opts) -> Status<List> {
+    err!(Internal, "'?.' 'rand' feature disabled.");
 }
 
 macro_rules! equalm_return {

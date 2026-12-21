@@ -246,8 +246,8 @@ Partial trains, of course, support constants within them too.
 |  ```[``` |  Identity  |  99  |     Left     | 99 99 |       |
 |  ```]``` |  Identity  |  99  |     Right    | 99 99 |       |
 |  ```?``` | Dedup      |  99  |     Group    | 99 1  |Keys on right repr. indices of corresponding buckets. Leading axis|
-| ```?:``` |    Shuffle |  99  |    Without   | 99 99 |       |
-| ```?.``` |   Roll     |   0  |     Deal     |  0 99 |Roll: 0 -> \`B, 1 -> \`F [0..1), n -> \`I [0..n). Deal: `x ?. y` = `x ?. (~i) - []RANGEI`, `x ?. N` = `x ?. N` |
+| ```?:``` |    Shuffle |  99  |    Without   | 99 99 |(monad): requires `rand` feature|
+| ```?.``` |   Roll     |   0  |     Deal     |  0 99 |Requires `rand` feature. Roll: 0 -> \`B, 1 -> \`F [0..1), n -> \`I [0..n). Deal: `x ?. y` = `x ?. (~i) - []RANGEI`, `x ?. N` = `x ?. N` |
 |  ```=``` | Transpose/Keys|2  |   Equality   |  0 0  |Yields list of keys of map|
 |  ```~``` |  One-Range |   0  |     Index    | 99 0  |\`C (monad): alphabet upto arg|
 | ```~:``` | Identity Mat|  0  |  Find Index  | 99 0  |       |

@@ -29,10 +29,11 @@ mimalloc = "0.1.52"
 rustyline = { version = "19.0.0", optional = true }
 
 [features]
-default = ["readline", "fmt-functions"]
+default = ["readline", "fmt-functions", "rand"]
 readline = ["dep:rustyline"]
 
 # Forwarded features
 fmt-functions = ["lead-core/fmt-functions"]
+rand = ["lead-core/rand"]
 file = ["lead-core/file"]
 ffi = ["lead-core/ffi"]
