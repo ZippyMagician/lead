@@ -58,6 +58,7 @@ fn escape_str_inner<'a>(s: &'a str, i: usize) -> Cow<'a, str> {
                 Some('n') => build.push('\n'),
                 Some('t') => build.push('\t'),
                 Some('s') => build.push(' '),
+                Some('0') => build.push('\0'),
                 Some('\'') => build.push('\''),
                 Some(n) => {
                     build.push('\\');
