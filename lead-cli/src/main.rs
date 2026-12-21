@@ -102,7 +102,13 @@ fn parse_args() -> Args {
     args
 }
 
-fn eval(code: &str, args: &Args, exec: &mut Exec, scope: &Scope, arena: &Arena) -> Status {
+// SAFETY: buffer initialized empty, cleared by `Parser::deconstruct`, thus casting the lifetime is
+// fine
+fn eval<'a>(
+    code: &str, args: &Args, parse_buf: Vec<&str>, exec: &mut Exec, scope: &Scope, arena: &Arena,
+) -> (Status, Vec<&'a str>) {
+    use std::mem::transmute;
+
     let mut lexer = Lexer::new(code);
     let e = lexer.tokenize();
     if args.debug {
@@ -110,25 +116,27 @@ fn eval(code: &str, args: &Args, exec: &mut Exec, scope: &Scope, arena: &Arena) 
     }
 
     if let Err(e) = e {
-        return Err(e);
+        return unsafe { (Err(e), transmute(parse_buf)) };
     }
 
-    let mut parser = Parser::new(arena.clone(), scope.clone(), lexer.tokens());
+    let mut parser = Parser::new_with(arena.clone(), scope.clone(), parse_buf, lexer.tokens());
     let e = parser.parse();
     if args.debug {
         println!("{:?}", &parser.borrow_nodes());
     }
 
     if let Err(e) = e {
-        return Err(e);
+        let (_, parse_buf) = parser.deconstruct();
+        return unsafe { (Err(e), transmute(parse_buf)) };
     }
 
-    if let Err(e) = exec.exec(parser.nodes()) {
+    let (nodes, parse_buf) = parser.deconstruct();
+    if let Err(e) = exec.exec(nodes) {
         exec.right = None;
-        return Err(e);
+        return unsafe { (Err(e), transmute(parse_buf)) };
     }
 
-    Ok(())
+    unsafe { (Ok(()), transmute(parse_buf)) }
 }
 
 #[cfg(not(feature = "readline"))]
@@ -139,7 +147,10 @@ type Res = rustyline::Result<()>;
 fn main() -> Res {
     let arena = Rc::new(RefCell::new(Heap::new()));
     let scope = new_scope();
+
     let mut exec = Exec::new(arena.clone(), scope.clone());
+    let mut parse_buf = Vec::new();
+    let mut result;
 
     let args = parse_args();
 
@@ -160,7 +171,8 @@ fn main() -> Res {
     }
     if args.eval && buf != "" {
         exec.silent = true;
-        if let Err(e) = eval(&buf, &args, &mut exec, &scope, &arena) {
+        (result, parse_buf) = eval(&buf, &args, parse_buf, &mut exec, &scope, &arena);
+        if let Err(e) = result {
             println!("{e}");
             std::process::exit(1);
         }
@@ -177,7 +189,8 @@ fn main() -> Res {
 
     if let Mode::File(f) = &args.mode {
         if let Ok(program) = std::fs::read_to_string(f) {
-            if let Err(e) = eval(&program, &args, &mut exec, &scope, &arena) {
+            (result, _) = eval(&program, &args, parse_buf, &mut exec, &scope, &arena);
+            if let Err(e) = result {
                 println!("{e}");
                 process::exit(1);
             }
@@ -207,7 +220,8 @@ fn main() -> Res {
             }
 
             let line = buf.trim_end_matches('\r');
-            if let Err(e) = eval(&line, &args, &mut exec, &scope, &arena) {
+            (result, parse_buf) = eval(&line, &args, parse_buf, &mut exec, &scope, &arena);
+            if let Err(e) = result {
                 println!("{e}");
             }
         }
@@ -217,7 +231,8 @@ fn main() -> Res {
     #[cfg(feature = "readline")]
     {
         // https://docs.rs/crate/rustyline/latest/source/examples/example.rs
-        let config = Config::builder().history_ignore_space(true).build();
+        let config =
+            Config::builder().history_ignore_space(true).check_cursor_position(true).build();
         let mut rl = Editor::<hl::LeadHighlighter, _>::with_default(config)?;
         rl.bind_sequence(KeyEvent::alt('n'), Cmd::HistorySearchForward);
         rl.bind_sequence(KeyEvent::alt('p'), Cmd::HistorySearchBackward);
@@ -244,7 +259,8 @@ fn main() -> Res {
                 }
                 Ok(line) => {
                     rl.add_history_entry(line.as_str())?;
-                    if let Err(e) = eval(&line, &args, &mut exec, &scope, &arena) {
+                    (result, parse_buf) = eval(&line, &args, parse_buf, &mut exec, &scope, &arena);
+                    if let Err(e) = result {
                         println!("\x1b[31;1m{e}\x1b[0m");
                     }
                 }

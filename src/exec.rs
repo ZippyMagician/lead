@@ -57,6 +57,7 @@ impl Exec {
                 if !self.block
                     && !self.silent
                     && let Some(v) = self.right.take()
+                    && !v.is_empty_strict()
                 {
                     println!("{}", utils::maybe_utf8(v)?);
                     self.run_gc();

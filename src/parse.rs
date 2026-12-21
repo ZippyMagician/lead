@@ -153,6 +153,24 @@ impl<'a> Parser<'a> {
     }
 
     #[inline]
+    pub fn new_with(arena: Arena, scope: Scope, buf: Vec<&str>, l: &'a [Token<'a>]) -> Self {
+        Self {
+            nodes: vec![],
+            orig: l,
+            tokens: l.iter().peekable(),
+            // SAFETY: Up to caller, buf must be empty
+            buf: unsafe { std::mem::transmute(buf) },
+            i: 0,
+            upto_store: vec![],
+            ops_store: FxHashMap::default(),
+            in_assign: false,
+            ops: 0,
+            arena,
+            scope,
+        }
+    }
+
+    #[inline]
     pub fn reset_with(&mut self, l: &'a [Token<'a>]) {
         self.tokens = l.iter().peekable();
         self.orig = l;
@@ -192,6 +210,12 @@ impl<'a> Parser<'a> {
     #[inline(always)]
     pub fn nodes(self) -> Vec<Node<'a>> {
         self.nodes
+    }
+
+    #[inline(always)]
+    pub fn deconstruct(mut self) -> (Vec<Node<'a>>, Vec<&'a str>) {
+        self.buf.clear();
+        (self.nodes, self.buf)
     }
 
     #[inline(always)]

@@ -160,6 +160,14 @@ impl Type {
             Self::Map(m) => m.is_empty(),
         }
     }
+
+    #[inline]
+    pub fn is_empty_strict(&self) -> bool {
+        match &self {
+            Self::List(l) => l.is_empty(),
+            _ => false,
+        }
+    }
 }
 
 impl<T: Scalar> From<T> for Type {
