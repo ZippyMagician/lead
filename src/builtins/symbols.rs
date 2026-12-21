@@ -10,7 +10,9 @@ use crate::array::cast::Castable;
 use crate::array::each;
 use crate::array::manip;
 use crate::array::ord;
-use crate::array::rand::{shuffle_inner_upto, shuffle_upto};
+use crate::array::rand::{
+    shuffle as array_shuffle, shuffle_inner, shuffle_inner_upto, shuffle_upto,
+};
 
 use crate::function::Opts;
 use crate::types::Type;
@@ -77,6 +79,8 @@ pub enum Symbol {
     RightBracket,
     /// `?`
     Question,
+    /// `?:`
+    QuestionColon,
     /// `?.`
     QuestionDot,
     /// `=`
@@ -1097,6 +1101,47 @@ pub(super) fn group(a: List, b: List, o: &Opts) -> Status<List> {
     } else {
         List::unranked(&o.a, dims, &rank, build)
     }
+}
+
+// questioncolonm | ?: | 99 | Shuffle
+pub(super) fn shuffle(a: List, o: &Opts) -> Status<List> {
+    if a.is_empty() || o.rm == 0 {
+        cold_path();
+        return Ok(a);
+    }
+
+    let mut rng = rand::rng();
+    let rm = o.rm as usize;
+    if rm >= a.dims() {
+        let last = a.dims() - 1;
+        array_shuffle(&mut rng, a, last)
+    } else {
+        with_list!(a, |a| {
+            let rc = build_rc(a.len(), |v| {
+                for sub in a.ranked(rm)? {
+                    v.extend(shuffle_inner(&mut rng, sub, rm - 1)?.list());
+                }
+                Ok(())
+            })?;
+            Ok(List::from(Array::new(rc, a.dims(), SmallVec::from_slice(a.rank()))))
+        })
+    }
+}
+
+// questioncolond | ?: | 99, 99 | Without
+// NOTE: Lazy implementation, could be better
+pub(super) fn without(a: List, b: List, o: &Opts) -> Status<List> {
+    let ldims = usize::min(o.rd[0] as usize, usize::max(a.dims(), 1) - 1);
+    let rdims = usize::min(o.rd[1] as usize, usize::max(a.dims(), 1) - 1);
+    let vals = a.ranked(ldims)?;
+    let filter = b.ranked(rdims)?;
+    let mut m = HashSet::new();
+    for f in filter {
+        m.insert(f);
+    }
+
+    let vals = vals.into_iter().filter(|v| !m.contains(v)).collect();
+    List::unranked(&o.a, 0, &[], vals)
 }
 
 // questiondotm | ?. | 0 | Roll
