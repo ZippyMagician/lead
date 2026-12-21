@@ -11,7 +11,7 @@ use crate::types::list::{Array, List};
 use crate::types::scalar::{self, Boxed, Scalar};
 use crate::utils::error::{Status, err};
 use crate::utils::number::*;
-use crate::utils::{Arena, generate_block, generate_callable};
+use crate::utils::{Arena, escape_str, generate_block, generate_callable};
 
 use rustc_hash::FxHashMap;
 
@@ -570,12 +570,16 @@ impl<'a> Parser<'a> {
         if self.buf.len() == 1 {
             let x = unsafe { *self.buf.get_unchecked(0) };
             self.buf.clear();
-            Ok(Node::PrimitiveString(List::string(x)))
+            let escaped = escape_str(x);
+            Ok(Node::PrimitiveString(List::string(&escaped)))
         } else {
             Ok(Node::PrimitiveBoxes(Array::<Boxed>::from_vec(
                 self.buf
                     .drain(..)
-                    .map(|s| scalar::boxed(&self.arena, List::string(s)))
+                    .map(|s| {
+                        let escaped = escape_str(s);
+                        scalar::boxed(&self.arena, List::string(&escaped))
+                    })
                     .collect::<Status<std::rc::Rc<[Boxed]>>>()?,
             )))
         }

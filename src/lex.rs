@@ -267,13 +267,14 @@ impl<'a> Lexer<'a> {
     fn consume_string(&mut self, start: usize) -> Status<Token<'a>> {
         let mut lines = 0;
         let mut end = start + 2; // start is `'`, end is `'`
+        let mut prev = '\'';
         for (_, chr) in self.chars.by_ref() {
-            if chr == '\'' {
-                break;
+            match chr {
+                '\'' if prev != '\\' => break,
+                '\n' => lines += 1,
+                _ => {}
             }
-            if chr == '\n' {
-                lines += 1;
-            }
+            prev = chr;
             end += chr.len_utf8();
         }
 

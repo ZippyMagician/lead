@@ -5,6 +5,7 @@ pub mod list;
 pub mod number;
 pub mod symbols;
 
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::fmt::Write;
 use std::hint::assert_unchecked;
@@ -35,6 +36,40 @@ pub fn maybe_utf8(v: Type) -> Status<String> {
     } else {
         Ok(format!("{v}"))
     }
+}
+
+#[inline]
+pub fn escape_str<'a>(s: &'a str) -> Cow<'a, str> {
+    if let Some(i) = s.find('\\') {
+        escape_str_inner(s, i)
+    } else {
+        Cow::Borrowed(s)
+    }
+}
+
+fn escape_str_inner<'a>(s: &'a str, i: usize) -> Cow<'a, str> {
+    let mut build = String::with_capacity(s.len());
+    build.push_str(&s[..i]);
+    
+    let mut chars = s[i..].chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => match chars.next() {
+                Some('n') => build.push('\n'),
+                Some('t') => build.push('\t'),
+                Some('s') => build.push(' '),
+                Some('\'') => build.push('\''),
+                Some(n) => {
+                    build.push('\\');
+                    build.push(n);
+                }
+                None => build.push('\\'),
+            }
+            c => build.push(c),
+        }
+    }
+
+    Cow::Owned(build)
 }
 
 #[inline]
