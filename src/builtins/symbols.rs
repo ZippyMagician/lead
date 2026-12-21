@@ -10,6 +10,7 @@ use crate::array::cast::Castable;
 use crate::array::each;
 use crate::array::manip;
 use crate::array::ord;
+#[cfg(feature = "rand")]
 use crate::array::rand::{
     shuffle as array_shuffle, shuffle_inner, shuffle_inner_upto, shuffle_upto,
 };
@@ -29,6 +30,7 @@ use utils::symbols::*;
 use List::*;
 
 use ordered_float::{Float, OrderedFloat};
+#[cfg(feature = "rand")]
 use rand::RngExt;
 use smallvec::{SmallVec, smallvec};
 

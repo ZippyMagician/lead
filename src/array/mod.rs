@@ -4,5 +4,6 @@ pub mod each;
 pub mod hash;
 pub mod manip;
 pub mod ord;
+#[cfg(feature = "rand")]
 pub mod rand;
 pub mod range;
