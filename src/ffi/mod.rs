@@ -251,26 +251,26 @@ impl OwnedArg {
 
     // unraw already deals with most of these
     #[inline]
-    pub(crate) fn into_inner(self) -> List {
+    pub(crate) fn into_inner(self) -> LeadType {
         use OwnedArg::*;
         #[allow(unreachable_patterns)]
         match self {
             /*I8(i) => Array::scalar(i as i64),
             I16(i) => Array::scalar(i as i64),
             I32(i) => Array::scalar(i as i64),*/
-            I64(i) => Array::scalar(i),
+            I64(i) => LeadType::List(Array::scalar(i)),
             /*U8(u) => Array::scalar(u as i64),
             U16(u) => Array::scalar(u as i64),
             U32(u) => Array::scalar(u as i64),
             U64(u) => Array::scalar(u as i64),
             F32(f) => Array::scalar(OrderedFloat(f as f64)),*/
-            F64(f) => Array::scalar(OrderedFloat(f)),
-            Bool(b) => Array::scalar(b),
-            Char(c) => Array::scalar(c),
-            Str(_, p) => List::string(unsafe {
+            F64(f) => LeadType::List(Array::scalar(OrderedFloat(f))),
+            Bool(b) => LeadType::List(Array::scalar(b)),
+            Char(c) => LeadType::List(Array::scalar(c)),
+            Str(_, p) => LeadType::List(List::string(unsafe {
                 str::from_utf8_unchecked(CStr::from_ptr(p as *const c_char).to_bytes())
-            }),
-            Void => List::empty(),
+            })),
+            Void => LeadType::List(List::empty()),
             _ => todo!(),
         }
     }

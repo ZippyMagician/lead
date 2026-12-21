@@ -56,7 +56,7 @@ pub(crate) fn foreign_dyad(a: Type, b: Type, o: &Opts) -> Status<Type> {
             std::hint::cold_path();
             return err!(Argument, "Foreign functions only take 1 arg.");
         }
-        internal::call_symbol(sym, Some(&args), o.a, a.to_list()?, None).map(Type::from)
+        internal::call_symbol(sym, Some(&args), o.a, a.to_list()?, None)
     })
     .into())
 }

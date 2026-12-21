@@ -5,6 +5,7 @@ use std::path::Path;
 use std::sync::RwLock;
 
 use super::*;
+use crate::types::{Type as LeadType};
 use crate::types::list::List;
 use crate::utils::Arena;
 use crate::utils::error::{Error, Status, err};
@@ -89,9 +90,9 @@ fn call_symbol_lead(symbol: CodePtr, arena: &Arena, a: List, b: Option<List>) ->
 #[inline]
 pub(crate) fn call_symbol(
     symbol: CodePtr, vars: Option<&[ExternTypes]>, arena: &Arena, a: List, b: Option<List>,
-) -> Status<List> {
+) -> Status<LeadType> {
     let Some(vars) = vars else {
-        return call_symbol_lead(symbol, arena, a, b);
+        return call_symbol_lead(symbol, arena, a, b).map(LeadType::List);
     };
 
     let Some((return_type, args)) = vars.split_first() else {
