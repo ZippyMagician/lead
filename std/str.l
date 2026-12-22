@@ -2,8 +2,8 @@
 cutLF:]?&:}10(|*+\&`{)&+&=
 -- Cut on scalar
 cut:' '&:{{(]?&:}x(|*+\&`{)&+&=)y}}
--- Encode UTF-8 (assumes valid)
-utf8:{{
+-- Encode UTF-8 to bytes (assumes valid)
+u8e:{{
     n:{+/@99]128 2048 65536<:\y
     l:(+<.y%64^`}n)+0 192 224 240~n-1
     f:(4-n)=\0 1 2 3
@@ -11,8 +11,8 @@ utf8:{{
     b:(l*"f)+c*|f
     [`C]b#@,(4-n)<:\0 1 2 3
 }}
--- Decode UTF-8
-utf8d:{{
+-- Decode UTF-8 from bytes
+u8d:{{
     m:|2=y%64
     s:m#`[]RANGEI-`~#y -- no unindices symbol
     b:y#m

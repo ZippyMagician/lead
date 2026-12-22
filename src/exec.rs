@@ -320,7 +320,7 @@ impl Exec {
             let (mut leading, [trail]) = list.rank().split_at(list.dims() - 1) else {
                 unreachable!()
             };
-            let lead: usize = leading.iter().chain(std::iter::once(&1)).product();
+            let lead = leading.iter().product::<usize>().max(1);
             if lead == 1 {
                 leading = &[1];
             }
@@ -359,7 +359,7 @@ impl Exec {
                 }
                 if j == names.len() - 1 {
                     let mut s: SmallVec<[usize; 2]> = SmallVec::from_slice(leading);
-                    if lead - j > 1 {
+                    if lead > j + 1 {
                         s.push(lead - j);
                     }
                     let rest = list.sliced(i, list.len(), &s);
@@ -367,7 +367,7 @@ impl Exec {
                     break;
                 }
 
-                let slice = list.sliced(i, i * lead + lead, leading);
+                let slice = list.sliced(i, i + lead, leading);
                 sc.set_instant(name, slice);
                 i += lead;
             }
