@@ -229,6 +229,7 @@ impl<'a> Parser<'a> {
         Some(match t.0 {
             Number => self.consume_primitive_num(t),
             Float => self.consume_primitive_num(t),
+            Radix => self.consume_primitive_num(t),
             String => self.consume_primitive_string(t.1),
             Symbol if t.1 == "[" => self.maybe_assign_destruct(),
             Symbol | CloseBracket => {
@@ -457,8 +458,9 @@ impl<'a> Parser<'a> {
     fn consume_primitive_num(&mut self, s: &'a Token<'a>) -> Status<Node<'a>> {
         let mut floats = s.0 == TokenTag::Float;
         let mut tokens = vec![s];
-        while let Some(tok) =
-            self.tokens.next_if(|(t, _)| *t == TokenTag::Number || *t == TokenTag::Float)
+        while let Some(tok) = self
+            .tokens
+            .next_if(|(t, _)| matches!(t, TokenTag::Number | TokenTag::Float | TokenTag::Radix))
         {
             self.i += 1;
             tokens.push(tok);
@@ -480,18 +482,29 @@ impl<'a> Parser<'a> {
                 unsafe {
                     Array::try_alloc_iter(
                         &[tokens.len()],
-                        tokens.iter().map(|(_, s)| parse_float(s)),
+                        tokens.iter().map(|(tag, s)| match tag {
+                            TokenTag::Number => parse_float(s),
+                            TokenTag::Float => parse_float(s),
+                            TokenTag::Radix => parse_radix(s)?.to_float(),
+                            _ => std::hint::unreachable_unchecked(),
+                        }),
                     )
                     .map(|n| Node::Primitive(List::Doubles(n)))
                 }
             }
-        } else if tokens.len() == 1 {
+        } else if tokens.len() == 1 && tokens[0].0 == TokenTag::Number {
             Ok(Node::Primitive(Array::<i64>::scalar(parse_number(tokens[0].1)?)))
+        } else if tokens.len() == 1 {
+            Ok(Node::Primitive(Array::<i64>::scalar(parse_radix(tokens[0].1)?)))
         } else {
             unsafe {
                 Array::<i64>::try_alloc_iter(
                     &[tokens.len()],
-                    tokens.iter().map(|(_, s)| parse_number(s)),
+                    tokens.iter().map(|(tag, s)| match tag {
+                        TokenTag::Number => parse_number(s),
+                        TokenTag::Radix => parse_radix(s),
+                        _ => std::hint::unreachable_unchecked(),
+                    }),
                 )
                 .map(|n| Node::Primitive(List::Integers(n)))
             }

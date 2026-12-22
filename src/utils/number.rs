@@ -49,3 +49,15 @@ pub fn parse_float(string: &str) -> Status<OrderedFloat<f64>> {
         Ok(OrderedFloat(replace_chars(string).parse::<f64>()?))
     }
 }
+
+pub fn parse_radix(string: &str) -> Status<i64> {
+    let start = 0;
+    let mut end = 1;
+    while string.as_bytes()[end] != b'_' {
+        end += 1;
+    }
+
+    let radix = string[start..end].parse::<u32>().unwrap();
+    let rest = replace_chars(&string[end + 1..]);
+    i64::from_str_radix(&rest, radix).map_err(|e| e.into())
+}

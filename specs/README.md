@@ -88,16 +88,28 @@ Currently this feature is not variadic. Similarly, some functions will also work
     _3.76
 _3.76
 ```
+Additionally, support exists for arbitrary radices for numeric values. It is ordered `0`..`9`, `a`..`z` (for a total of 35). For example:
+```
+    16_ff
+255
+    2_1011
+11
+```
 
 #### Strings
 As stated earlier, strings are simply primitive lists of bytes. `'hello world' + 3` will print a string where each character is offset from 3 by the string `hello world`. 
 Character matrices and higher rank data is also supported. To display a string in numeric form, you can use the `+` prefix, which monadically will cast chars to integers.
 
-Additionally, the **`** character can denote character literals, specifically when the next character is alphabetic. For instance,
+Additionally, the **`** character can denote word literals, specifically when the next characters are ascii alphabetic only. For instance,
 ```
     `C
 C
+    `list`of`words
+┌──────┬────┬───────┐
+│ list │ of │ words │
+└──────┴────┴───────┘
 ```
+Strings also support basic escaped characters, those being `\\n`, `\\t`, `\\'`, `\\0`.
 
 #### General Lists
 Each list has a rank, which denotes its shape. For instance, the 3 x 2 primitive list:

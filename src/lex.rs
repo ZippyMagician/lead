@@ -11,6 +11,7 @@ pub enum TokenTag {
     /// `15`, `_3`, `e4`, `7.2`
     Number,
     Float,
+    Radix,
     /// `'hello world'`
     String,
     /// `for`, `print`, `add`, etc.
@@ -104,7 +105,7 @@ impl<'a> Lexer<'a> {
             }
         };
         Some(match chr {
-            '_' | 'e' | '.' | '0'..='9' => self.maybe_number(chr, start),
+            '_' | 'e' | '.' | '0'..='9' => self.maybe_number(chr, start, false),
             '\t' => tok!(Tab, &self.input[start..start + 1]),
             '\n' => {
                 self.line += 1;
@@ -170,12 +171,12 @@ impl<'a> Lexer<'a> {
     }
 
     #[inline]
-    fn maybe_number(&mut self, chr: char, start: usize) -> Status<Token<'a>> {
+    fn maybe_number(&mut self, chr: char, start: usize, seen_base: bool) -> Status<Token<'a>> {
         if chr == 'e' || chr == '.' {
             if let Some((_, c)) = self.chars.peek()
                 && (c.is_ascii_digit() || chr == 'e' && *c == '_')
             {
-                self.consume_number(chr, start)
+                self.consume_number(chr, start, seen_base)
             } else if chr == '.' {
                 Ok((TokenTag::Dot, &self.input[start..start + 1]))
             } else {
@@ -183,16 +184,16 @@ impl<'a> Lexer<'a> {
             }
         } else if chr == '_'
             && let Some((_, c)) = self.chars.peek()
-            && !matches!(c, '0'..='9' | 'e')
+            && !matches!(c, '0'..='9' | 'e' | '_')
             && Self::valid_lit_chr(*c)
         {
             self.consume_lit(chr, start)
         } else {
-            self.consume_number(chr, start)
+            self.consume_number(chr, start, seen_base)
         }
     }
 
-    fn consume_number(&mut self, chr: char, start: usize) -> Status<Token<'a>> {
+    fn consume_number(&mut self, chr: char, start: usize, seen_base: bool) -> Status<Token<'a>> {
         let mut end = start + 1;
         let mut found_e = false;
         let mut found_decimals = 0;
@@ -227,6 +228,24 @@ impl<'a> Lexer<'a> {
                         }
                         break;
                     }
+                }
+                '_' if !seen_base && !found_e && found_decimals == 0 && found_signs == 0 => {
+                    let radix = crate::utils::number::parse_number(&self.input[start..end])?;
+                    if radix > u32::MAX as i64 || radix < 1 {
+                        std::hint::cold_path();
+                        return err!(Syntax, "Invalid numeric radix.");
+                    }
+                    self.chars.next();
+                    let (i, head) = self
+                        .next_if(|c| matches!(c, '0'..='9' | 'a'..='z' | 'A'..='Z'))
+                        .ok_or_else(|| err!(Syntax, "Empty numeric base descriptor."; ?))?;
+                    let mut end = i + head.len_utf8();
+                    while let Some((_, c)) =
+                        self.next_if(|c| matches!(c, '0'..='9' | 'a'..='z' | 'A'..='Z'))
+                    {
+                        end += c.len_utf8();
+                    }
+                    return tok!(Radix, &self.input[start..end]);
                 }
                 '0'..='9' => {}
                 _ => break,
