@@ -46,18 +46,22 @@ pub(crate) fn import_dyad(a: Type, _: Type, o: &Opts) -> Status<Type> {
 }
 
 // Timing function, evaluates string input. Optional left arg is iterations
+// Reuses buffers from previous iterations, which is similar to how parsing
+// speed will be for a long program. NOTE: Maybe add a separate function that
+// doesn't reuse `Parser` and `Exec`, i.e. runs full lex -> exec in each iter?
 #[inline]
 fn time(a: List, iterations: usize, o: &Opts) -> Status<List> {
     let line = a.as_str()?;
     let mut times = Vec::with_capacity(iterations);
-    let mut exec = crate::exec::Exec::new(o.a.clone(), o.s.clone());
-    exec.silent = true;
     let mut l = crate::lex::Lexer::new(&line);
     l.tokenize()?;
+    let mut p = crate::parse::Parser::new(o.a.clone(), o.s.clone(), &[]);
+    let mut exec = crate::exec::Exec::new(o.a.clone(), o.s.clone());
+    exec.silent = true;
 
     for _ in 0..iterations {
         let t0 = Instant::now();
-        let mut p = crate::parse::Parser::new(o.a.clone(), o.s.clone(), l.tokens());
+        p.reset_with(l.tokens());
         p.parse()?;
         exec.exec(p.nodes())?;
         let t1 = Instant::now();

@@ -7,6 +7,7 @@ use crate::builtins::symbols;
 use crate::function::{Callable, Function};
 use crate::lex::{Token, TokenTag};
 use crate::scope::{OPS_DEFINED, Scope, ScopeInternal, mstat};
+use crate::types::Type;
 use crate::types::list::{Array, List};
 use crate::types::scalar::{self, Boxed, Scalar};
 use crate::utils::error::{Status, err};
@@ -43,12 +44,8 @@ pub enum OpHead<'a> {
 #[derive(Clone, Default)]
 #[repr(C, u8)]
 pub enum Node<'a> {
-    /// Primitive list of numerics
-    Primitive(List),
-    /// Primitive string (list of chars)
-    PrimitiveString(List),
-    /// Primitive list of boxed strings
-    PrimitiveBoxes(List),
+    /// Primitive `Type`
+    Type(Type),
     /// Literal identifier (variable)
     Literal(&'a str),
     /// Internal identifier
@@ -125,6 +122,7 @@ pub struct Parser<'a> {
 
     // State
     buf: Vec<&'a str>,
+    buf2: Vec<Node<'a>>,
     i: usize,
     upto_store: Vec<TokenTag>,
     ops_store: FxHashMap<OpKey<'a>, u8>,
@@ -142,24 +140,7 @@ impl<'a> Parser<'a> {
             orig: l,
             tokens: l.iter().peekable(),
             buf: vec![],
-            i: 0,
-            upto_store: vec![],
-            ops_store: FxHashMap::default(),
-            in_assign: false,
-            ops: 0,
-            arena,
-            scope,
-        }
-    }
-
-    #[inline]
-    pub fn new_with(arena: Arena, scope: Scope, buf: Vec<&str>, l: &'a [Token<'a>]) -> Self {
-        Self {
-            nodes: vec![],
-            orig: l,
-            tokens: l.iter().peekable(),
-            // SAFETY: Up to caller, buf must be empty
-            buf: unsafe { std::mem::transmute(buf) },
+            buf2: vec![],
             i: 0,
             upto_store: vec![],
             ops_store: FxHashMap::default(),
@@ -176,6 +157,7 @@ impl<'a> Parser<'a> {
         self.orig = l;
         self.i = 0;
         self.buf.clear();
+        self.buf2.clear();
         self.in_assign = false;
         self.ops = 0;
     }
@@ -208,14 +190,8 @@ impl<'a> Parser<'a> {
     }
 
     #[inline(always)]
-    pub fn nodes(self) -> Vec<Node<'a>> {
-        self.nodes
-    }
-
-    #[inline(always)]
-    pub fn deconstruct(mut self) -> (Vec<Node<'a>>, Vec<&'a str>) {
-        self.buf.clear();
-        (self.nodes, self.buf)
+    pub fn nodes(&mut self) -> Vec<Node<'a>> {
+        std::mem::take(&mut self.nodes)
     }
 
     #[inline(always)]
@@ -477,7 +453,7 @@ impl<'a> Parser<'a> {
     fn parse_nums(tokens: Vec<&'a Token<'a>>, floats: bool) -> Status<Node<'a>> {
         if floats {
             if tokens.len() == 1 {
-                Ok(Node::Primitive(Array::scalar(parse_float(tokens[0].1)?)))
+                Ok(Node::Type(Array::scalar(parse_float(tokens[0].1)?).into()))
             } else {
                 unsafe {
                     Array::try_alloc_iter(
@@ -489,13 +465,13 @@ impl<'a> Parser<'a> {
                             _ => std::hint::unreachable_unchecked(),
                         }),
                     )
-                    .map(|n| Node::Primitive(List::Doubles(n)))
+                    .map(|n| Node::Type(List::Doubles(n).into()))
                 }
             }
         } else if tokens.len() == 1 && tokens[0].0 == TokenTag::Number {
-            Ok(Node::Primitive(Array::<i64>::scalar(parse_number(tokens[0].1)?)))
+            Ok(Node::Type(Array::<i64>::scalar(parse_number(tokens[0].1)?).into()))
         } else if tokens.len() == 1 {
-            Ok(Node::Primitive(Array::<i64>::scalar(parse_radix(tokens[0].1)?)))
+            Ok(Node::Type(Array::<i64>::scalar(parse_radix(tokens[0].1)?).into()))
         } else {
             unsafe {
                 Array::<i64>::try_alloc_iter(
@@ -506,7 +482,7 @@ impl<'a> Parser<'a> {
                         _ => std::hint::unreachable_unchecked(),
                     }),
                 )
-                .map(|n| Node::Primitive(List::Integers(n)))
+                .map(|n| Node::Type(List::Integers(n).into()))
             }
         }
     }
@@ -584,17 +560,20 @@ impl<'a> Parser<'a> {
             let x = unsafe { *self.buf.get_unchecked(0) };
             self.buf.clear();
             let escaped = escape_str(x);
-            Ok(Node::PrimitiveString(List::string(&escaped)))
+            Ok(Node::Type(List::string(&escaped).into()))
         } else {
-            Ok(Node::PrimitiveBoxes(Array::<Boxed>::from_vec(
-                self.buf
-                    .drain(..)
-                    .map(|s| {
-                        let escaped = escape_str(s);
-                        scalar::boxed(&self.arena, List::string(&escaped))
-                    })
-                    .collect::<Status<std::rc::Rc<[Boxed]>>>()?,
-            )))
+            Ok(Node::Type(
+                Array::<Boxed>::from_vec(
+                    self.buf
+                        .drain(..)
+                        .map(|s| {
+                            let escaped = escape_str(s);
+                            scalar::boxed(&self.arena, List::string(&escaped))
+                        })
+                        .collect::<Status<std::rc::Rc<[Boxed]>>>()?,
+                )
+                .into(),
+            ))
         }
     }
 
@@ -823,70 +802,135 @@ impl<'a> Parser<'a> {
     }
 
     fn second_pass(&mut self) -> Status {
-        let mut i = 0;
-        'outer: while i < self.nodes.len() {
-            let node = &self.nodes[i];
+        let mut input = std::mem::take(&mut self.nodes).into_iter();
+        let out = &mut self.buf2;
+        out.clear();
+
+        while let Some(node) = input.next() {
             match node {
                 // Unwrap singleton conditions
-                Node::Group(g) if g.is_empty() => {}
-                Node::Group(g) if g.len() == 1 => {
-                    let Node::Group(mut g) = std::mem::take(&mut self.nodes[i]) else {
-                        unsafe { std::hint::unreachable_unchecked() }
-                    };
-                    self.nodes[i] = std::mem::take(&mut g[0]);
-                }
-                Node::Group(g) => {
-                    for j in 1..g.len() {
-                        if !matches!(g[j], Node::Line) {
-                            i += 1;
-                            continue 'outer;
-                        }
+                Node::Group(mut g) if !g.is_empty() => {
+                    if g.iter().skip(1).any(|n| !matches!(n, Node::Line)) {
+                        out.push(Node::Group(g));
+                        continue;
                     }
-                    let Node::Group(mut g) = std::mem::take(&mut self.nodes[i]) else {
-                        unsafe { std::hint::unreachable_unchecked() }
-                    };
-                    self.nodes[i] = std::mem::take(&mut g[0]);
+                    out.push(std::mem::take(&mut g[0]));
                 }
                 // Apply to the partial operator expressions
-                Node::MonadicOp(_) => {
-                    if i == 0 {
-                        return err!(Syntax, "Missing operator parameter.");
-                    }
-                    let last = self.nodes.remove(i - 1);
-                    let Node::MonadicOp(o) = std::mem::take(&mut self.nodes[i - 1]) else {
-                        unsafe { std::hint::unreachable_unchecked() }
-                    };
-
-                    self.nodes[i - 1] = Node::Op(o, Box::new(last), Box::new(None));
-                    i -= 1;
+                Node::MonadicOp(o) => {
+                    let last =
+                        out.pop().ok_or_else(|| err!(Syntax, "Missing operator parameter."; ?))?;
+                    out.push(Node::Op(o, Box::new(last), Box::new(None)));
                 }
-                Node::DyadicOp(_) => {
-                    if i == 0 || i == self.nodes.len() - 1 {
-                        return err!(Syntax, "Missing operator parameter.");
-                    }
-                    let mut last = self.nodes.remove(i - 1);
-                    let mut next = self.nodes.remove(i);
+                Node::DyadicOp(o) => {
+                    let mut last =
+                        out.pop().ok_or_else(|| err!(Syntax, "Missing operator parameter."; ?))?;
+                    let mut next = input
+                        .next()
+                        .ok_or_else(|| err!(Syntax, "Missing operator parameter."; ?))?;
                     // Swap dyadic operand arguments
-                    if let Node::MonadicOp(OpHead::Operator(o)) = next
-                        && o.get_name() == b"`"
+                    if let Node::MonadicOp(OpHead::Operator(op)) = &next
+                        && op.get_name() == b"`"
                     {
-                        next = self.nodes.remove(i);
+                        next = input
+                            .next()
+                            .ok_or_else(|| err!(Syntax, "Missing operator parameter."; ?))?;
                         std::mem::swap(&mut last, &mut next);
                     }
-
-                    let Node::DyadicOp(o) = std::mem::take(&mut self.nodes[i - 1]) else {
-                        unsafe { std::hint::unreachable_unchecked() }
-                    };
-                    self.nodes[i - 1] = Node::Op(o, Box::new(last), Box::new(Some(next)));
-                    i -= 1;
+                    out.push(Node::Op(o, Box::new(last), Box::new(Some(next))));
                 }
-                _ => {}
+                node => out.push(node),
             }
-
-            i += 1;
         }
 
+        // Early return
+        if !Self::should_pass(out) {
+            std::mem::swap(&mut self.nodes, out);
+            Ok(())
+        } else {
+            self.third_pass()
+        }
+    }
+
+    #[inline(always)]
+    fn third_pass(&mut self) -> Status {
+        // NOTE: Must have this be previous nodes, with `self.nodes` empty.
+        let out = &mut self.buf2;
+        // "Second" second pass to evaluate instant expressions.
+        while !out.is_empty() {
+            let node = out.pop().unwrap();
+            let right = if !Self::is_fn(self.nodes.last()) && Self::is_const(&node) {
+                Self::unwrap(node)
+            } else {
+                self.nodes.push(node);
+                continue;
+            };
+
+            let b = match out.pop() {
+                Some(Node::Function(Function::Builtin(builtin))) => builtin,
+                Some(node) => {
+                    self.nodes.push(Node::Type(right));
+                    out.push(node);
+                    continue;
+                }
+                None => {
+                    self.nodes.push(Node::Type(right));
+                    break;
+                }
+            };
+            let left = match out.pop() {
+                Some(node) if Self::is_const(&node) => Self::unwrap(node),
+                Some(node) if !Self::is_fn(Some(&node)) => {
+                    self.nodes.push(Node::Type(right));
+                    self.nodes.push(Node::Function(Function::Builtin(b)));
+                    self.nodes.push(node);
+                    continue;
+                }
+                Some(node) => {
+                    out.push(node);
+                    out.push(Node::Type(b.monadic_call(&self.arena, &self.scope, right)?));
+                    continue;
+                }
+                None => {
+                    self.nodes.push(Node::Type(b.monadic_call(&self.arena, &self.scope, right)?));
+                    break;
+                }
+            };
+
+            out.push(Node::Type(b.dyadic_call(&self.arena, &self.scope, left, right)?));
+        }
+
+        self.nodes.reverse();
         Ok(())
+    }
+
+    #[inline]
+    fn is_const(n: &Node<'a>) -> bool {
+        matches!(n, Node::Type(_))
+    }
+
+    #[inline]
+    fn should_pass(nodes: &[Node<'a>]) -> bool {
+        nodes
+            .windows(2)
+            .any(|w| matches!(w[0], Node::Function(Function::Builtin(_))) && Self::is_const(&w[1]))
+    }
+
+    #[inline]
+    fn is_fn(node: Option<&Node<'a>>) -> bool {
+        matches!(
+            node,
+            Some(Node::Function(_) | Node::Op(_, _, _) | Node::BlockOpL | Node::BlockOpR)
+        )
+    }
+
+    // SAFETY: Caller must ensure within bounds
+    #[inline]
+    fn unwrap(node: Node<'a>) -> Type {
+        match node {
+            Node::Type(t) => t,
+            _ => unreachable!(),
+        }
     }
 }
 
@@ -935,9 +979,7 @@ impl<'a> fmt::Display for Assignment<'a> {
 impl<'a> Debug for Node<'a> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Node::Primitive(l) => write!(f, "{l:?}"),
-            Node::PrimitiveString(l) => write!(f, "{l:?}"),
-            Node::PrimitiveBoxes(l) => write!(f, "{l:?}"),
+            Node::Type(t) => write!(f, "Type::{t:?}"),
             Node::Literal(l) => write!(f, "Lit({l})"),
             Node::BlockOpL => write!(f, "Lit(xx)"),
             Node::BlockOpR => write!(f, "Lit(yy)"),
@@ -974,9 +1016,8 @@ impl<'a> Debug for Node<'a> {
 impl<'a> Display for Node<'a> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Node::Primitive(l) => write!(f, "{l} "),
-            Node::PrimitiveString(l) => write!(f, "'{l}'"),
-            Node::PrimitiveBoxes(b) => unsafe {
+            Node::Type(t) if t.is_list() && t.as_list().unwrap().get_type() == b'X' => unsafe {
+                let b = t.as_list_unchecked();
                 for (i, l) in b.listx_unchecked().iter().enumerate() {
                     write!(f, "'{}'", l.unbox())?;
                     if i != b.len() {
@@ -985,6 +1026,7 @@ impl<'a> Display for Node<'a> {
                 }
                 Ok(())
             },
+            Node::Type(t) => write!(f, "{t}"),
             Node::Literal(s) => write!(f, "{s} "),
             Node::BlockOpL => write!(f, "xx "),
             Node::BlockOpR => write!(f, "yy "),
@@ -996,7 +1038,7 @@ impl<'a> Display for Node<'a> {
                 write!(f, "{l}")?;
                 write!(f, "{o}")?;
                 if let Some(r) = &**r {
-                    write!(f, "{r}")?;
+                    write!(f, "({r})")?;
                 }
                 Ok(())
             }

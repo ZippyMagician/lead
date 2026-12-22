@@ -19,9 +19,9 @@ use std::rc::Rc;
 use lead_core::exec::Exec;
 use lead_core::lex::Lexer;
 use lead_core::parse::Parser;
-use lead_core::scope::{Scope, new_scope};
+use lead_core::scope::new_scope;
 use lead_core::types::list::{Array, List};
-use lead_core::utils::{Arena, error::Status, heap::Heap};
+use lead_core::utils::{error::Status, heap::Heap};
 
 #[cfg(feature = "readline")]
 use rustyline::{Cmd, Config, Editor, KeyCode, KeyEvent, Modifiers, error::ReadlineError};
@@ -102,11 +102,10 @@ fn parse_args() -> Args {
     args
 }
 
-// SAFETY: buffer initialized empty, cleared by `Parser::deconstruct`, thus casting the lifetime is
-// fine
-fn eval<'a>(
-    code: &str, args: &Args, parse_buf: Vec<&str>, exec: &mut Exec, scope: &Scope, arena: &Arena,
-) -> (Status, Vec<&'a str>) {
+// SAFETY: A lot of fuckery here, but whatever data may be invalidated (although it won't) will not
+// be read between calls, at which point it is cleared out anyways (see `Parser::reset_with`), thus
+// there are no problems with the wonky transmute.
+fn eval<'a>(code: &'a str, args: &Args, parser: &mut Parser<'a>, exec: &mut Exec) -> Status {
     use std::mem::transmute;
 
     let mut lexer = Lexer::new(code);
@@ -116,27 +115,25 @@ fn eval<'a>(
     }
 
     if let Err(e) = e {
-        return unsafe { (Err(e), transmute(parse_buf)) };
+        return Err(e);
     }
 
-    let mut parser = Parser::new_with(arena.clone(), scope.clone(), parse_buf, lexer.tokens());
+    parser.reset_with(unsafe { transmute(lexer.tokens()) });
     let e = parser.parse();
     if args.debug {
         println!("{:?}", &parser.borrow_nodes());
     }
 
     if let Err(e) = e {
-        let (_, parse_buf) = parser.deconstruct();
-        return unsafe { (Err(e), transmute(parse_buf)) };
+        return Err(e);
     }
 
-    let (nodes, parse_buf) = parser.deconstruct();
-    if let Err(e) = exec.exec(nodes) {
+    if let Err(e) = exec.exec(parser.nodes()) {
         exec.right = None;
-        return unsafe { (Err(e), transmute(parse_buf)) };
+        return Err(e);
     }
 
-    unsafe { (Ok(()), transmute(parse_buf)) }
+    Ok(())
 }
 
 #[cfg(not(feature = "readline"))]
@@ -148,9 +145,8 @@ fn main() -> Res {
     let arena = Rc::new(RefCell::new(Heap::new()));
     let scope = new_scope();
 
+    let mut parser = Parser::new(arena.clone(), scope.clone(), &[]);
     let mut exec = Exec::new(arena.clone(), scope.clone());
-    let mut parse_buf = Vec::new();
-    let mut result;
 
     let args = parse_args();
 
@@ -171,8 +167,7 @@ fn main() -> Res {
     }
     if args.eval && buf != "" {
         exec.silent = true;
-        (result, parse_buf) = eval(&buf, &args, parse_buf, &mut exec, &scope, &arena);
-        if let Err(e) = result {
+        if let Err(e) = eval(&buf, &args, &mut parser, &mut exec) {
             println!("{e}");
             std::process::exit(1);
         }
@@ -189,8 +184,7 @@ fn main() -> Res {
 
     if let Mode::File(f) = &args.mode {
         if let Ok(program) = std::fs::read_to_string(f) {
-            (result, _) = eval(&program, &args, parse_buf, &mut exec, &scope, &arena);
-            if let Err(e) = result {
+            if let Err(e) = eval(&program, &args, &mut parser, &mut exec) {
                 println!("{e}");
                 process::exit(1);
             }
@@ -220,8 +214,9 @@ fn main() -> Res {
             }
 
             let line = buf.trim_end_matches('\r');
-            (result, parse_buf) = eval(&line, &args, parse_buf, &mut exec, &scope, &arena);
-            if let Err(e) = result {
+            // SAFETY: See below
+            let l = unsafe { std::mem::transmute(line) };
+            if let Err(e) = eval(l, &args, &mut parser, &mut exec) {
                 println!("{e}");
             }
         }
@@ -258,9 +253,10 @@ fn main() -> Res {
                     println!("History file location: {:?}", args.history);
                 }
                 Ok(line) => {
-                    rl.add_history_entry(line.as_str())?;
-                    (result, parse_buf) = eval(&line, &args, parse_buf, &mut exec, &scope, &arena);
-                    if let Err(e) = result {
+                    // SAFETY: `Lexer` leaks this globally anyways
+                    let l = unsafe { std::mem::transmute(line.as_str()) };
+                    rl.add_history_entry(l)?;
+                    if let Err(e) = eval(l, &args, &mut parser, &mut exec) {
                         println!("\x1b[31;1m{e}\x1b[0m");
                     }
                 }

@@ -120,9 +120,7 @@ impl Exec {
         let mut i = line.len() - 1;
         loop {
             match take(unsafe { line.get_unchecked_mut(i) }) {
-                Primitive(list) => self.right = Some(list.into()),
-                PrimitiveString(list) => self.right = Some(list.into()),
-                PrimitiveBoxes(list) => self.right = Some(list.into()),
+                Type(t) => self.right = Some(t),
                 Literal(l) => self.right = Some(self.exec_literal(l, line, &mut i)?),
                 LiteralInternal(l) => self.right = self.exec_internal(l, line, &mut i)?,
                 Tag(t) => self.exec_tag(t, line, &mut i)?,
@@ -211,9 +209,7 @@ impl Exec {
         use Node::*;
 
         match node {
-            Primitive(l) => Ok(l.into()),
-            PrimitiveString(l) => Ok(l.into()),
-            PrimitiveBoxes(l) => Ok(l.into()),
+            Type(t) => Ok(t),
             Literal(l) => self.scope.borrow().get(l),
             LiteralInternal(s) => self.scope.borrow().internals.borrow().get(s).cloned(),
             Assign { head, body } => {
@@ -802,7 +798,7 @@ impl Exec {
     #[inline]
     fn maybe_instant<'a>(&mut self, node: Node<'a>) -> Status<Type> {
         if utils::is_instant(&node, &self.scope) {
-            Ok(Type::from(self.exec_instant(node)?))
+            Ok(self.exec_instant(node)?)
         } else if let Node::Function(f) = node {
             Ok(Type::Function(f))
         } else if let Node::Op(o, l, r) = node {
