@@ -802,50 +802,71 @@ impl<'a> Parser<'a> {
     }
 
     fn second_pass(&mut self) -> Status {
-        let mut input = std::mem::take(&mut self.nodes).into_iter();
-        let out = &mut self.buf2;
-        out.clear();
-
-        while let Some(node) = input.next() {
+        let mut i = 0;
+        'outer: while i < self.nodes.len() {
+            let node = &self.nodes[i];
             match node {
                 // Unwrap singleton conditions
-                Node::Group(mut g) if !g.is_empty() => {
-                    if g.iter().skip(1).any(|n| !matches!(n, Node::Line)) {
-                        out.push(Node::Group(g));
-                        continue;
+                Node::Group(g) if g.is_empty() => {}
+                Node::Group(g) if g.len() == 1 => {
+                    let Node::Group(mut g) = std::mem::take(&mut self.nodes[i]) else {
+                        unsafe { std::hint::unreachable_unchecked() }
+                    };
+                    self.nodes[i] = std::mem::take(&mut g[0]);
+                }
+                Node::Group(g) => {
+                    for j in 1..g.len() {
+                        if !matches!(g[j], Node::Line) {
+                            i += 1;
+                            continue 'outer;
+                        }
                     }
-                    out.push(std::mem::take(&mut g[0]));
+                    let Node::Group(mut g) = std::mem::take(&mut self.nodes[i]) else {
+                        unsafe { std::hint::unreachable_unchecked() }
+                    };
+                    self.nodes[i] = std::mem::take(&mut g[0]);
                 }
                 // Apply to the partial operator expressions
-                Node::MonadicOp(o) => {
-                    let last =
-                        out.pop().ok_or_else(|| err!(Syntax, "Missing operator parameter."; ?))?;
-                    out.push(Node::Op(o, Box::new(last), Box::new(None)));
+                Node::MonadicOp(_) => {
+                    if i == 0 {
+                        return err!(Syntax, "Missing operator parameter.");
+                    }
+                    let last = self.nodes.remove(i - 1);
+                    let Node::MonadicOp(o) = std::mem::take(&mut self.nodes[i - 1]) else {
+                        unsafe { std::hint::unreachable_unchecked() }
+                    };
+
+                    self.nodes[i - 1] = Node::Op(o, Box::new(last), Box::new(None));
+                    i -= 1;
                 }
-                Node::DyadicOp(o) => {
-                    let mut last =
-                        out.pop().ok_or_else(|| err!(Syntax, "Missing operator parameter."; ?))?;
-                    let mut next = input
-                        .next()
-                        .ok_or_else(|| err!(Syntax, "Missing operator parameter."; ?))?;
+                Node::DyadicOp(_) => {
+                    if i == 0 || i == self.nodes.len() - 1 {
+                        return err!(Syntax, "Missing operator parameter.");
+                    }
+                    let mut last = self.nodes.remove(i - 1);
+                    let mut next = self.nodes.remove(i);
                     // Swap dyadic operand arguments
-                    if let Node::MonadicOp(OpHead::Operator(op)) = &next
-                        && op.get_name() == b"`"
+                    if let Node::MonadicOp(OpHead::Operator(o)) = next
+                        && o.get_name() == b"`"
                     {
-                        next = input
-                            .next()
-                            .ok_or_else(|| err!(Syntax, "Missing operator parameter."; ?))?;
+                        next = self.nodes.remove(i);
                         std::mem::swap(&mut last, &mut next);
                     }
-                    out.push(Node::Op(o, Box::new(last), Box::new(Some(next))));
+
+                    let Node::DyadicOp(o) = std::mem::take(&mut self.nodes[i - 1]) else {
+                        unsafe { std::hint::unreachable_unchecked() }
+                    };
+                    self.nodes[i - 1] = Node::Op(o, Box::new(last), Box::new(Some(next)));
+                    i -= 1;
                 }
-                node => out.push(node),
+                _ => {}
             }
+
+            i += 1;
         }
 
         // Early return
-        if !Self::should_pass(out) {
-            std::mem::swap(&mut self.nodes, out);
+        if !Self::should_pass(&self.nodes) {
             Ok(())
         } else {
             self.third_pass()
@@ -854,8 +875,9 @@ impl<'a> Parser<'a> {
 
     #[inline(always)]
     fn third_pass(&mut self) -> Status {
-        // NOTE: Must have this be previous nodes, with `self.nodes` empty.
         let out = &mut self.buf2;
+        out.clear();
+        std::mem::swap(&mut self.nodes, out);
         // "Second" second pass to evaluate instant expressions.
         while !out.is_empty() {
             let node = out.pop().unwrap();
