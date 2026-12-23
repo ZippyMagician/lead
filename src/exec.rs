@@ -1,5 +1,3 @@
-use std::hint::unreachable_unchecked;
-use std::mem::take;
 use std::rc::Rc;
 
 use crate::function::{Callable, Function, Rank, function};
@@ -48,31 +46,25 @@ impl Exec {
         }
     }
 
-    pub fn exec<'a>(&mut self, mut node_lines: Vec<Node<'a>>) -> Status {
-        let mut current = Vec::new();
-        node_lines.push(Node::Line);
-        for node in node_lines {
-            if matches!(node, Node::Line) {
-                self.exec_line(&mut take(&mut current))?;
-                if !self.block
-                    && !self.silent
-                    && let Some(v) = self.right.take()
-                    && !v.is_empty_strict()
-                {
-                    println!("{}", utils::maybe_utf8(v)?);
-                    self.run_gc();
-                }
-            } else {
-                current.push(node);
+    pub fn exec<'a>(&mut self, node_lines: &[Node<'a>]) -> Status {
+        for line in node_lines.split(|n| matches!(n, Node::Line)) {
+            self.exec_line(line)?;
+            if !self.block
+                && !self.silent
+                && let Some(v) = self.right.take()
+                && !v.is_empty_strict()
+            {
+                println!("{}", utils::maybe_utf8(v)?);
+                self.run_gc();
             }
         }
         Ok(())
     }
 
     #[cfg(feature = "wasm")]
-    pub fn exec_wasm_cli<'a>(&mut self, mut line: Vec<Node<'a>>) -> Status<String> {
+    pub fn exec_wasm_cli<'a>(&mut self, line: &[Node<'a>]) -> Status<String> {
         let mut s = String::new();
-        self.exec_line(&mut take(&mut line))?;
+        self.exec_line(line)?;
         if let Some(v) = self.right.take() {
             s.push_str(&format!("{}", utils::maybe_utf8(v)?));
         }
@@ -82,18 +74,18 @@ impl Exec {
     }
 
     #[cfg(feature = "wasm")]
-    pub fn exec_wasm<'a>(&mut self, mut node_lines: Vec<Node<'a>>) -> Status<String> {
+    pub fn exec_wasm<'a>(&mut self, node_lines: &[Node<'a>]) -> Status<String> {
+        use std::fmt::Write;
+
         let mut s = String::new();
-        let mut current = Vec::new();
-        node_lines.push(Node::Line);
-        for node in node_lines {
-            if matches!(node, Node::Line) {
-                self.exec_line(&mut take(&mut current))?;
-                if let Some(v) = self.right.take() {
-                    s.push_str(&format!("{}\n", utils::maybe_utf8(v)?));
-                }
-            } else {
-                current.push(node);
+        for line in node_lines.split(|n| matches!(n, Node::Line)) {
+            self.exec_line(line)?;
+            if !self.block
+                && !self.silent
+                && let Some(v) = self.right.take()
+                && !v.is_empty_strict()
+            {
+                let _ = write!(&mut s, "{}", utils::maybe_utf8(v)?);
             }
         }
 
@@ -101,17 +93,15 @@ impl Exec {
         Ok(s)
     }
 
-    pub fn exec_block(&mut self, body: &[Node<'static>], buf: &mut Vec<Node<'static>>) -> Status {
+    pub fn exec_block(&mut self, body: &[Node<'static>]) -> Status {
         for chunk in body.split(|n| matches!(n, Node::Line)) {
-            buf.clear();
-            buf.extend_from_slice(chunk);
-            self.exec_line(buf)?;
+            self.exec_line(chunk)?;
         }
         Ok(())
     }
 
     #[inline]
-    fn exec_line<'a>(&mut self, line: &mut Vec<Node<'a>>) -> Status {
+    fn exec_line<'a>(&mut self, line: &[Node<'a>]) -> Status {
         if line.is_empty() {
             return Ok(());
         }
@@ -119,8 +109,8 @@ impl Exec {
 
         let mut i = line.len() - 1;
         loop {
-            match take(unsafe { line.get_unchecked_mut(i) }) {
-                Type(t) => self.right = Some(t),
+            match unsafe { line.get_unchecked(i) } {
+                Type(t) => self.right = Some(t.clone()),
                 Literal(l) => self.right = Some(self.exec_literal(l, line, &mut i)?),
                 LiteralInternal(l) => self.right = self.exec_internal(l, line, &mut i)?,
                 Tag(t) => self.exec_tag(t, line, &mut i)?,
@@ -144,7 +134,7 @@ impl Exec {
                     });
                 }
                 Op(o, l, r) => {
-                    let op = self.exec_operator(o, *l, *r)?;
+                    let op = self.exec_operator(o, l.as_ref(), r.as_ref().map(|r| r.as_ref()))?;
                     self.right = Some(self.exec_function(&op, line, &mut i)?);
                 }
                 Assign { head, body } => self.exec_assignment(
@@ -153,7 +143,7 @@ impl Exec {
                     i > 0 && !utils::is_instant(&line[i - 1], &self.scope),
                 )?,
                 If { cond, body, otherwise } => {
-                    self.exec_if(cond, body, otherwise, line, &mut i)?
+                    self.right = Some(self.exec_if(cond, body, otherwise, line, &mut i)?);
                 }
                 n @ Group(_) if utils::is_instant(&n, &self.scope) => {
                     self.right = Some(self.exec_instant(n)?)
@@ -192,6 +182,9 @@ impl Exec {
                     // On second thought, blocks shouldn't drop values
                     // self.right = None;
                 }
+                MonadicOp(_) | DyadicOp(_) => {
+                    return err!(Syntax, "Missing operator parameter.");
+                }
                 node => return err!(Internal, format!("TODO: Execute node {node:?}.")),
             }
 
@@ -205,33 +198,38 @@ impl Exec {
     }
 
     #[inline]
-    fn exec_instant<'a>(&mut self, node: Node<'a>) -> Status<Type> {
+    fn exec_instant_slice<'a>(&mut self, nodes: &[Node<'a>]) -> Status<Type> {
+        self.exec_line(nodes)?;
+        Ok(self.right.take().unwrap())
+    }
+
+    #[inline]
+    fn exec_instant<'a>(&mut self, node: &Node<'a>) -> Status<Type> {
         use Node::*;
 
         match node {
-            Type(t) => Ok(t),
+            Type(t) => Ok(t.clone()),
             Literal(l) => self.scope.borrow().get(l),
             LiteralInternal(s) => self.scope.borrow().internals.borrow().get(s).cloned(),
             Assign { head, body } => {
-                let list = self.exec_instant(Node::Group(body))?;
+                let list = self.exec_instant_slice(body)?;
                 self.exec_instant_assignment(head, list.clone())?;
                 Ok(list)
             }
-            Group(mut body) if body.len() == 1 => self.exec_instant(body.remove(0)),
-            Group(mut body) => {
+            Group(body) if body.is_empty() => Ok(List::empty().into()),
+            Group(body) => {
                 let r = self.right.take();
-                self.exec_line(&mut body)?;
-                let out = self.right.take();
+                let out = self.exec_instant_slice(body)?;
                 self.right = r;
-                Ok(out.unwrap_or_else(|| List::empty().into()))
+                Ok(out)
             }
-            If { cond, mut body, mut otherwise } => {
+            If { cond, body, otherwise } => {
                 let prev = self.right.take();
-                let list = self.exec_instant(*cond)?.to_list()?;
+                let list = self.exec_instant(cond.as_ref())?.to_list()?;
                 if list.is_truthy() {
-                    self.exec_line(&mut body)?;
+                    self.exec_line(body)?;
                 } else {
-                    self.exec_line(&mut otherwise)?;
+                    self.exec_line(otherwise)?;
                 }
                 let res = self.right.take();
                 self.right = prev;
@@ -239,17 +237,11 @@ impl Exec {
             }
             Map(m) => {
                 let mut map = map::Map::new();
-                for (key, mut value) in m {
-                    let value = if value.len() == 1 {
-                        std::mem::take(&mut value[0])
+                for (key, value) in m {
+                    if utils::is_instant_slice(&value, &self.scope) {
+                        map.insert(key, self.exec_instant_slice(value)?);
                     } else {
-                        Node::Group(value)
-                    };
-                    if utils::is_instant(&value, &self.scope) {
-                        map.insert(key, self.exec_instant(value)?);
-                    } else {
-                        let body = if let Node::Group(value) = value { value } else { vec![value] };
-                        map.insert_function(key, self.exec_train(body)?)?;
+                        map.insert_function(key, self.exec_train(value)?)?;
                     }
                 }
                 Ok(map.into())
@@ -267,7 +259,7 @@ impl Exec {
         }
     }
 
-    fn exec_instant_assignment<'a>(&mut self, acc: Assignment<'a>, list: Type) -> Status {
+    fn exec_instant_assignment<'a>(&mut self, acc: &Assignment<'a>, list: Type) -> Status {
         if let Assignment::Literal(head) = &acc {
             self.scope.borrow_mut().set(head, list);
             Ok(())
@@ -376,7 +368,7 @@ impl Exec {
 
     #[inline]
     fn exec_literal<'a>(
-        &mut self, name: &'a str, list: &mut Vec<Node<'a>>, i: &mut usize,
+        &mut self, name: &'a str, list: &[Node<'a>], i: &mut usize,
     ) -> Status<Type> {
         if self.block && name == "v" {
             if self.right.is_none() {
@@ -385,7 +377,7 @@ impl Exec {
             let mut left = None;
             let right = self.right.take().unwrap();
             if *i > 0 && utils::is_instant(&list[*i - 1], &self.scope) {
-                left = Some(self.exec_instant(take(&mut list[*i - 1]))?);
+                left = Some(self.exec_instant(&list[*i - 1])?);
                 *i -= 1;
             }
             /*if *i == 0 {
@@ -421,7 +413,7 @@ impl Exec {
 
     #[inline]
     fn exec_internal<'a>(
-        &mut self, name: &'a str, list: &mut Vec<Node<'a>>, i: &mut usize,
+        &mut self, name: &'a str, list: &[Node<'a>], i: &mut usize,
     ) -> Status<Option<Type>> {
         let s = self.scope.clone();
         let sc = s.borrow();
@@ -443,13 +435,11 @@ impl Exec {
             let f = unsafe { it.get_function(name).clone() };
             drop(it);
             if *i > 0 && utils::is_instant(&list[*i - 1], &self.scope) {
-                let left = self.exec_instant(take(&mut list[*i - 1]))?;
+                let left = self.exec_instant(&list[*i - 1])?;
                 *i -= 1;
                 f.dyadic_call(&self.arena, &self.scope, left, right).map(Some)
             } else {
-                let res = f.monadic_call(&self.arena, &self.scope, right);
-                // NOTE: A bit hacky
-                if name == "extern" { res.map(|_| None) } else { res.map(|s| Some(s)) }
+                f.monadic_call(&self.arena, &self.scope, right).map(Some)
             }
         }
     }
@@ -457,7 +447,7 @@ impl Exec {
     // TODO: Maybe split `Callable` separately
     #[inline]
     fn exec_function<'a>(
-        &mut self, f: &Function, line: &mut [Node<'a>], i: &mut usize,
+        &mut self, f: &Function, line: &[Node<'a>], i: &mut usize,
     ) -> Status<Type> {
         if self.right.is_none() {
             return err!(Argument, "Missing argument for function.");
@@ -465,7 +455,7 @@ impl Exec {
         let right = self.right.take().unwrap();
         // TODO: Check is value is map, support alternate block calls
         if *i > 0 && utils::is_instant(&line[*i - 1], &self.scope) {
-            let left = self.exec_instant(take(&mut line[*i - 1]))?;
+            let left = self.exec_instant(&line[*i - 1])?;
             *i -= 1;
             f.dyadic_call(&self.arena, &self.scope, left, right).map(Type::from)
         } else {
@@ -488,7 +478,7 @@ impl Exec {
 
     #[inline]
     fn exec_operator<'a>(
-        &mut self, o: OpHead, l: Node<'a>, r: Option<Node<'a>>,
+        &mut self, o: &OpHead, l: &Node<'a>, r: Option<&Node<'a>>,
     ) -> Status<Function> {
         let l = self.maybe_instant(l)?;
         let r = r.map_or(Ok(None), |n| self.maybe_instant(n).map(Some))?;
@@ -550,20 +540,22 @@ impl Exec {
     }
 
     #[inline]
-    pub(crate) fn exec_train<'a>(&mut self, mut g: Vec<Node<'a>>) -> Status<Function> {
+    pub(crate) fn exec_train<'a>(&mut self, g: &[Node<'a>]) -> Status<Function> {
         if g.is_empty() {
             return Ok(Function::scalar(Type::List(List::empty())));
         }
         let mut has_colon = false;
-        if matches!(&g[0], Node::Colon) {
+        let end = if matches!(&g[0], Node::Colon) {
             has_colon = true;
-            g.remove(0);
-        }
+            1
+        } else {
+            0
+        };
 
         let mut build: SmallVec<[Function; 3]> = smallvec![];
         let mut i = g.len() - 1;
         loop {
-            let n = take(&mut g[i]);
+            let n = unsafe { g.get_unchecked(i) };
             let f: Function;
             // I don't have to check for operators since these are only stored for now
             if utils::is_instant(&n, &self.scope) {
@@ -589,11 +581,11 @@ impl Exec {
                 i -= 1;
                 continue;
             } else if let Node::Function(func) = n {
-                f = func;
+                f = func.clone();
             } else if let Node::Op(o, l, r) = n {
-                f = self.exec_operator(o, *l, *r)?;
+                f = self.exec_operator(o, l.as_ref(), r.as_ref().map(|r| r.as_ref()))?;
             } else if let Node::Literal(n) = n {
-                if self.block && n == "v" {
+                if self.block && *n == "v" {
                     let (v, r) = self.reference.as_ref().unwrap();
                     f = Function::Callable(v.clone(), *r);
                 } else {
@@ -656,7 +648,7 @@ impl Exec {
                 }
             }
 
-            if i == 0 {
+            if i == end {
                 break;
             }
             i -= 1;
@@ -673,22 +665,17 @@ impl Exec {
 
     #[inline]
     fn exec_assignment<'a>(
-        &mut self, head: Assignment<'a>, body: Vec<Node<'a>>, preserve_instant: bool,
+        &mut self, head: &Assignment<'a>, body: &[Node<'a>], preserve_instant: bool,
     ) -> Status {
-        let group = Node::Group(body);
-        if utils::is_instant(&group, &self.scope) {
-            let list = self.exec_instant(group)?;
+        if utils::is_instant_slice(body, &self.scope) {
+            let list = self.exec_instant_slice(body)?;
             self.exec_instant_assignment(head, list.clone())?;
             if preserve_instant {
                 // Preserves when used
                 self.right = Some(list);
             }
         } else {
-            // SAFETY: This is set as a `Node::Group` a few lines ago
-            let Node::Group(body) = group else { unsafe { unreachable_unchecked() } };
-            // Is it a preprocessed internal?
             let res = self.exec_train(body)?;
-
             if let Assignment::Literal(head) = head {
                 self.scope.borrow_mut().set_function(head, res);
             } else if let Assignment::Accessor(AccessorHead::Literal(head), body) = head {
@@ -716,23 +703,20 @@ impl Exec {
 
     #[inline]
     fn exec_if<'a>(
-        &mut self, cond: Box<Node<'a>>, body: Vec<Node<'a>>, otherwise: Vec<Node<'a>>,
-        line: &mut Vec<Node<'a>>, i: &mut usize,
-    ) -> Status {
-        let list = self.exec_instant(*cond)?.to_list()?;
-        line.drain(*i..);
+        &mut self, cond: &Node<'a>, body: &[Node<'a>], otherwise: &[Node<'a>], _: &[Node<'a>],
+        _: &mut usize,
+    ) -> Status<Type> {
+        let list = self.exec_instant(cond)?.to_list()?;
         if list.is_truthy() {
-            line.extend(body);
+            self.exec_instant_slice(body)
         } else {
-            line.extend(otherwise);
+            self.exec_instant_slice(otherwise)
         }
-        *i = line.len();
-        Ok(())
     }
 
     #[inline]
     fn exec_tag<'a>(
-        &mut self, tag: crate::lex::Token<'a>, _line: &mut [Node<'a>], _i: &mut usize,
+        &mut self, tag: &crate::lex::Token<'a>, _line: &[Node<'a>], _i: &mut usize,
     ) -> Status {
         use crate::lex::TokenTag;
 
@@ -796,17 +780,17 @@ impl Exec {
     }
 
     #[inline]
-    fn maybe_instant<'a>(&mut self, node: Node<'a>) -> Status<Type> {
+    fn maybe_instant<'a>(&mut self, node: &Node<'a>) -> Status<Type> {
         if utils::is_instant(&node, &self.scope) {
             Ok(self.exec_instant(node)?)
         } else if let Node::Function(f) = node {
-            Ok(Type::Function(f))
+            Ok(Type::Function(f.clone()))
         } else if let Node::Op(o, l, r) = node {
-            Ok(Type::Function(self.exec_operator(o, *l, *r)?))
+            Ok(Type::Function(self.exec_operator(o, l.as_ref(), r.as_ref().map(|r| r.as_ref()))?))
         } else if let Node::Group(g) = node {
             Ok(Type::Function(self.exec_train(g)?))
         } else if let Node::Literal(name) = node {
-            if self.block && name == "v" {
+            if self.block && *name == "v" {
                 let (v, r) = self.reference.as_ref().unwrap();
                 Ok(Type::Function(Function::Callable(v.clone(), *r)))
             } else {

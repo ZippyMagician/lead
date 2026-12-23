@@ -40,6 +40,15 @@ macro_rules! define_syms {
                     }),*
                 }
             }
+
+            // FIXME: Kinda hacky
+            #[inline]
+            pub fn is_foldable(&self) -> bool {
+                match self {
+                    Self::Tilde | Self::TildeColon | Self::PipeColon | Self::LeftArrow => false,
+                    _ => true,
+                }
+            }
         }
 
         impl $crate::function::FunctionDef for Symbol {

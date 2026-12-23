@@ -6,7 +6,7 @@ use wasm_bindgen::prelude::*;
 use lead_core::*;
 
 #[wasm_bindgen]
-extern {
+extern "C" {
     #[wasm_bindgen(js_namespace = console)]
     fn log(msg: String);
 }
@@ -40,7 +40,7 @@ pub fn exec_lead(input: &str) -> String {
     let mut exec = exec::Exec::new(a.clone(), s.clone());
     exec.silent = true;
 
-    let res = exec.exec_wasm(parser.nodes()).map_or_else(|e| e.to_string(), |v| v);
+    let res = exec.exec_wasm(parser.borrow_nodes()).map_or_else(|e| e.to_string(), |v| v);
     res
 }
 
@@ -62,7 +62,7 @@ pub fn exec_lead_cli(input: &str) -> String {
     let mut exec = exec::Exec::new(a.clone(), s.clone());
     exec.silent = true;
 
-    let res = exec.exec_wasm(parser.nodes()).map_or_else(|e| e.to_string(), |v| v);
+    let res = exec.exec_wasm(parser.borrow_nodes()).map_or_else(|e| e.to_string(), |v| v);
     res
 }
 

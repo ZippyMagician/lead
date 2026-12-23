@@ -41,6 +41,7 @@ pub enum OpHead<'a> {
     Assigned(Assignment<'a>), // Never `Destruct`
 }
 
+// TODO: Take a look at using `Rc`s in here.. probably not necessary, I'm not cloning any more.
 #[derive(Clone, Default)]
 #[repr(C, u8)]
 pub enum Node<'a> {
@@ -68,7 +69,7 @@ pub enum Node<'a> {
     MonadicOp(OpHead<'a>),
     DyadicOp(OpHead<'a>),
     /// Full operator
-    Op(OpHead<'a>, Box<Node<'a>>, Box<Option<Node<'a>>>),
+    Op(OpHead<'a>, Box<Node<'a>>, Option<Box<Node<'a>>>),
     /// Raw colon identifier
     Colon,
     /// Assignment
@@ -87,15 +88,6 @@ pub enum Node<'a> {
     /// New line
     #[default]
     Line,
-    // Yield two nodes at once
-    Two(Box<Node<'a>>, Box<Node<'a>>),
-}
-
-impl<'a> Node<'a> {
-    #[inline]
-    pub(crate) fn two(a: Node<'a>, b: Node<'a>) -> Self {
-        Self::Two(a.into(), b.into())
-    }
 }
 
 #[derive(Hash, PartialEq, Eq)]
@@ -126,7 +118,6 @@ pub struct Parser<'a> {
     i: usize,
     upto_store: Vec<TokenTag>,
     ops_store: FxHashMap<OpKey<'a>, u8>,
-    in_assign: bool,
     ops: u8,
     arena: Arena,
     scope: Scope,
@@ -144,7 +135,6 @@ impl<'a> Parser<'a> {
             i: 0,
             upto_store: vec![],
             ops_store: FxHashMap::default(),
-            in_assign: false,
             ops: 0,
             arena,
             scope,
@@ -158,21 +148,9 @@ impl<'a> Parser<'a> {
         self.i = 0;
         self.buf.clear();
         self.buf2.clear();
-        self.in_assign = false;
+        self.nodes.clear();
+        self.upto_store.clear();
         self.ops = 0;
-    }
-
-    #[inline(always)]
-    fn unpack_node(nodes: &mut Vec<Node<'a>>, node: Status<Node<'a>>) -> Status {
-        match node {
-            Ok(Node::Two(l, r)) => {
-                nodes.push(*l);
-                nodes.push(*r);
-            }
-            Ok(node) => nodes.push(node),
-            Err(e) => return Err(e),
-        }
-        Ok(())
     }
 
     #[inline]
@@ -181,7 +159,7 @@ impl<'a> Parser<'a> {
             self.i += 1;
             match self.consume_node(token) {
                 None => break,
-                Some(status) => Self::unpack_node(&mut self.nodes, status)?,
+                Some(status) => self.nodes.push(status?),
             }
         }
         self.nodes.push(Node::Line);
@@ -212,34 +190,35 @@ impl<'a> Parser<'a> {
                 let f = symbols::Symbol::get_symbol(t.1).unwrap().getfn();
                 Ok(Node::Function(f))
             }
-            // separate first numbers for rank
-            Operator if t.1 == "@" => {
-                let mut v = vec![];
-                let mut floats = false;
-                for _ in 0..2 {
-                    if let Some(t) = self
-                        .tokens
-                        .next_if(|&(t, _)| *t == TokenTag::Number || *t == TokenTag::Float)
-                    {
-                        floats = floats || t.0 == TokenTag::Float;
-                        v.push(t);
-                    }
-                }
-
-                let o = operators::Operator::get_operator(t.1).unwrap();
-                if v.len() > 0 {
-                    Self::parse_nums(v, floats)
-                        .map(|t| Node::Two(Node::DyadicOp(OpHead::Operator(o)).into(), t.into()))
-                } else {
-                    Ok(Node::DyadicOp(OpHead::Operator(o)))
-                }
-            }
+            // // separate first numbers for rank
+            // Operator if t.1 == "@" => {
+            //     let mut v = vec![];
+            //     let mut floats = false;
+            //     for _ in 0..2 {
+            //         if let Some(t) = self
+            //             .tokens
+            //             .next_if(|&(t, _)| *t == TokenTag::Number || *t == TokenTag::Float)
+            //         {
+            //             self.i += 1;
+            //             floats = floats || t.0 == TokenTag::Float;
+            //             v.push(t);
+            //         }
+            //     }
+            //
+            //     let o = operators::Operator::get_operator(t.1).unwrap();
+            //     if v.len() > 0 {
+            //         Self::parse_nums(v, floats)
+            //             .map(|t| Node::Two(Node::DyadicOp(OpHead::Operator(o)).into(), t.into()))
+            //     } else {
+            //         Ok(Node::DyadicOp(OpHead::Operator(o)))
+            //     }
+            // }
             Operator => {
                 let o = operators::Operator::get_operator(t.1).unwrap();
                 if o.is_monadic() {
-                    Ok(Node::MonadicOp(OpHead::Operator(o)))
+                    self.monadic_op(OpHead::Operator(o))
                 } else {
-                    Ok(Node::DyadicOp(OpHead::Operator(o)))
+                    self.dyadic_op(OpHead::Operator(o))
                 }
             }
             Literal => self.maybe_accessor(AccessorHead::Literal(t.1)),
@@ -257,27 +236,25 @@ impl<'a> Parser<'a> {
         let sym = symbols::Symbol::get_symbol("[").unwrap().getfn();
 
         // A bit of a hack, but whatever
-        if let Some(next) =
-            self.tokens.next_if(|(t, _)| *t != TokenTag::CloseParen && *t != TokenTag::CloseCurly)
+        if let Some(next) = self.tokens.peek().copied()
+            && next.0 != TokenTag::CloseParen
+            && next.0 != TokenTag::CloseCurly
         {
-            self.i += 1;
             match next {
                 (TokenTag::CloseBracket, end)
                     if end.as_ptr().addr() - start.as_ptr().addr() == 1 =>
                 {
+                    let _ = self.tokens.next();
+                    self.i += 1;
                     self.consume_internal()
                 }
-                (TokenTag::Newline, _) => Ok(Node::two(Node::Function(sym), Node::Line)),
-                (t, tag)
-                    if *t != TokenTag::CloseBracket
-                        && self.next_if(TokenTag::CloseBracket).is_some() =>
-                {
-                    self.i += 1;
-                    self.consume_tag(*t, tag)
-                }
-                next => {
-                    if let Some(next) = self.consume_node(next) {
-                        Ok(Node::two(Node::Function(sym), self.handle_literal(next?)?))
+                (TokenTag::Newline, _) => Ok(Node::Function(sym)),
+                (t, tag) => {
+                    if matches!(self.orig.get(self.i + 1), Some((TokenTag::CloseBracket, _))) {
+                        let _ = self.tokens.next();
+                        let _ = self.tokens.next();
+                        self.i += 2;
+                        self.consume_tag(*t, tag)
                     } else {
                         Ok(Node::Function(sym))
                     }
@@ -336,19 +313,8 @@ impl<'a> Parser<'a> {
         if !valid || !trailing_colon {
             // invalid
             self.i = start;
-            let x = unsafe { *self.buf.get_unchecked(0) };
             self.buf.clear();
-            Ok(Node::Two(
-                Node::Function(sym).into(),
-                if trailing_colon {
-                    // assignment
-                    self.consume_assign(x, false)?
-                } else {
-                    // bare literal
-                    self.handle_literal(Node::Literal(x))?
-                }
-                .into(),
-            ))
+            Ok(Node::Function(sym))
         } else {
             // valid
             self.i += 2; // colon + next char
@@ -375,8 +341,8 @@ impl<'a> Parser<'a> {
             Node::Accessor(head, body) => {
                 self.consume_assign_generic(Assignment::Accessor(head, body))
             }
-            Node::MonadicOp(OpHead::Assigned(a)) => self.consume_assign_generic(a),
-            Node::DyadicOp(OpHead::Assigned(a)) => self.consume_assign_generic(a),
+            //Node::MonadicOp(OpHead::Assigned(a)) => self.consume_assign_generic(a),
+            //Node::DyadicOp(OpHead::Assigned(a)) => self.consume_assign_generic(a),
             _ => self.consume_if(top),
         }
     }
@@ -393,16 +359,17 @@ impl<'a> Parser<'a> {
         }
         if self.buf.is_empty() {
             match head {
-                AccessorHead::Literal(head) => self.handle_literal(Node::Literal(head)),
-                AccessorHead::Internal(head) => self.handle_literal(Node::LiteralInternal(head)),
+                AccessorHead::Literal(head) => self.handle_unknown(Node::Literal(head)),
+                AccessorHead::Internal(head) => self.handle_unknown(Node::LiteralInternal(head)),
             }
         } else {
             let build = self.buf.drain(..).collect();
-            self.handle_literal(Node::Accessor(head, build))
+            self.handle_unknown(Node::Accessor(head, build))
         }
     }
 
-    fn handle_literal(&mut self, head: Node<'a>) -> Status<Node<'a>> {
+    // Handles unknown nodes (generally literals defined as ops or ops themselves)
+    fn handle_unknown(&mut self, head: Node<'a>) -> Status<Node<'a>> {
         match head {
             Node::Literal("xx") => {
                 self.ops |= 1;
@@ -412,21 +379,24 @@ impl<'a> Parser<'a> {
                 self.ops |= 3;
                 Ok(Node::BlockOpR)
             }
+            node if matches!(self.tokens.peek(), Some((TokenTag::Colon, _))) => Ok(node), // Assign
             Node::Literal(l) => match self.op_arity(l) {
-                Some(1) => Ok(Node::MonadicOp(OpHead::Assigned(Assignment::Literal(l)))),
-                Some(2) => Ok(Node::DyadicOp(OpHead::Assigned(Assignment::Literal(l)))),
+                Some(1) => self.monadic_op(OpHead::Assigned(Assignment::Literal(l))),
+                Some(2) => self.dyadic_op(OpHead::Assigned(Assignment::Literal(l))),
                 _ => Ok(Node::Literal(l)),
             },
             Node::LiteralInternal(l) => match self.op_arity_internal(l) {
-                Some(1) => Ok(Node::MonadicOp(OpHead::Assigned(Assignment::Internal(l)))),
-                Some(2) => Ok(Node::DyadicOp(OpHead::Assigned(Assignment::Internal(l)))),
+                Some(1) => self.monadic_op(OpHead::Assigned(Assignment::Internal(l))),
+                Some(2) => self.dyadic_op(OpHead::Assigned(Assignment::Internal(l))),
                 _ => Ok(Node::LiteralInternal(l)),
             },
             Node::Accessor(head, body) => match self.op_arity_accessor(&head, &body) {
-                Some(1) => Ok(Node::MonadicOp(OpHead::Assigned(Assignment::Accessor(head, body)))),
-                Some(2) => Ok(Node::DyadicOp(OpHead::Assigned(Assignment::Accessor(head, body)))),
+                Some(1) => self.monadic_op(OpHead::Assigned(Assignment::Accessor(head, body))),
+                Some(2) => self.dyadic_op(OpHead::Assigned(Assignment::Accessor(head, body))),
                 _ => Ok(Node::Accessor(head, body)),
             },
+            Node::MonadicOp(op) => self.monadic_op(op),
+            Node::DyadicOp(op) => self.dyadic_op(op),
             node => Ok(node),
         }
     }
@@ -447,6 +417,58 @@ impl<'a> Parser<'a> {
         }
 
         Self::parse_nums(tokens, floats)
+    }
+
+    fn monadic_op(&mut self, op: OpHead<'a>) -> Status<Node<'a>> {
+        match self.nodes.pop() {
+            Some(left) => Ok(Node::Op(op, Box::new(left), None)),
+            None => Ok(Node::MonadicOp(op)),
+        }
+    }
+
+    fn dyadic_op(&mut self, op: OpHead<'a>) -> Status<Node<'a>> {
+        let mut swap = false;
+        let (left, right) = match self.nodes.pop() {
+            Some(left) => match self.tokens.next() {
+                Some((TokenTag::Operator, "`")) => {
+                    swap = true;
+                    self.i += 1;
+                    match self.tokens.next() {
+                        None => {
+                            self.nodes.push(left);
+                            return Ok(Node::DyadicOp(op));
+                        }
+                        Some(tok) => (left, tok),
+                    }
+                }
+                Some((TokenTag::Operator, _)) => {
+                    std::hint::cold_path();
+                    return err!(Syntax, "Missing operator parameter.");
+                }
+                Some(tok) => (left, tok),
+                None => {
+                    self.nodes.push(left);
+                    return Ok(Node::DyadicOp(op));
+                }
+            },
+            None => return Ok(Node::DyadicOp(op)),
+        };
+
+        self.i += 1;
+        match self.consume_node(right) {
+            None => {
+                self.nodes.push(left);
+                Ok(Node::DyadicOp(op))
+            }
+            Some(err @ Err(_)) => err,
+            Some(Ok(Node::Line)) => {
+                self.nodes.push(left);
+                self.nodes.push(Node::DyadicOp(op));
+                Ok(Node::Line)
+            }
+            Some(Ok(right)) if !swap => Ok(Node::Op(op, Box::new(left), Some(Box::new(right)))),
+            Some(Ok(right)) => Ok(Node::Op(op, Box::new(right), Some(Box::new(left)))),
+        }
     }
 
     #[inline]
@@ -497,6 +519,7 @@ impl<'a> Parser<'a> {
             [Node::Accessor(head, rest)] => self.op_arity_accessor(head, rest),
             _ => None,
         }
+        .filter(|&x| x > 0)
     }
 
     fn op_arity(&self, name: &str) -> Option<u8> {
@@ -578,10 +601,7 @@ impl<'a> Parser<'a> {
     }
 
     fn consume_assign(&mut self, head: &'a str, is_internal: bool) -> Status<Node<'a>> {
-        let mut in_assign = true;
-        std::mem::swap(&mut in_assign, &mut self.in_assign);
         let mut body = self.consume_upto_tag(TokenTag::Newline)?;
-        std::mem::swap(&mut in_assign, &mut self.in_assign);
 
         if !is_internal && let Some(a) = self.block_op_arity(&body) {
             // OPS_DEFINED.with(|d| d.write(true));
@@ -605,10 +625,7 @@ impl<'a> Parser<'a> {
     }
 
     fn consume_assign_generic(&mut self, head: Assignment<'a>) -> Status<Node<'a>> {
-        let mut in_assign = true;
-        std::mem::swap(&mut in_assign, &mut self.in_assign);
         let mut body = self.consume_upto_tag(TokenTag::Newline)?;
-        std::mem::swap(&mut in_assign, &mut self.in_assign);
 
         if !matches!(head, Assignment::Destruct(_)) {
             if self.block_op_arity(&body).is_some() {
@@ -645,7 +662,10 @@ impl<'a> Parser<'a> {
         {
             cond = std::mem::take(&mut g[0]);
         }
-        Ok(Node::Two(Node::If { cond: cond.into(), body, otherwise }.into(), Node::Line.into()))
+        // NOTE: This can't be found by the `self.consume_node` calls that would break if this
+        // pattern occurs
+        self.nodes.push(Node::If { cond: cond.into(), body, otherwise });
+        Ok(Node::Line)
     }
 
     fn consume_tag(&mut self, ident: TokenTag, tag: &'a str) -> Status<Node<'a>> {
@@ -675,7 +695,15 @@ impl<'a> Parser<'a> {
         let nodes = self.consume_upto_tag(TokenTag::CloseParen)?;
         self.tokens.next(); // consume_upto does not consume the closing token
         self.i += 1;
-        Ok(Node::Group(nodes))
+        if nodes.is_empty() {
+            Ok(Node::Type(Type::List(List::empty())))
+        } else if nodes.len() == 1 {
+            Ok(nodes.into_iter().next().unwrap())
+        } else if nodes.iter().skip(1).all(|n| matches!(n, Node::Line)) {
+            Ok(nodes.into_iter().next().unwrap())
+        } else {
+            Ok(Node::Group(nodes))
+        }
     }
 
     #[inline]
@@ -699,8 +727,8 @@ impl<'a> Parser<'a> {
         }
 
         match ops {
-            2.. => Ok(Node::DyadicOp(OpHead::Callable(generate_callable(nodes, child, 2)))),
-            1 => Ok(Node::MonadicOp(OpHead::Callable(generate_callable(nodes, child, 1)))),
+            2.. => self.dyadic_op(OpHead::Callable(generate_callable(nodes, child, 2))),
+            1 => self.monadic_op(OpHead::Callable(generate_callable(nodes, child, 1))),
             _ => Ok(Node::Function(generate_block(nodes, child))),
         }
     }
@@ -728,7 +756,7 @@ impl<'a> Parser<'a> {
                     self.i += 1;
                     match self.consume_node(tok) {
                         None => break,
-                        Some(node) => Self::unpack_node(&mut self.nodes, node)?,
+                        Some(node) => self.nodes.push(node?),
                     }
                 }
                 self.tokens.next_if(|(_, c)| *c == ";");
@@ -766,13 +794,11 @@ impl<'a> Parser<'a> {
             self.i += 1;
             match self.consume_node(tok) {
                 None => break,
-                Some(node) => Self::unpack_node(&mut self.nodes, node)?,
+                Some(node) => self.nodes.push(node?),
             }
         }
         self.upto_store.pop();
-        if !self.in_assign || self.block_op_arity(&self.nodes).is_none() {
-            self.second_pass()?;
-        }
+        self.second_pass()?;
         std::mem::swap(&mut nodes, &mut self.nodes);
         Ok(nodes)
     }
@@ -787,7 +813,7 @@ impl<'a> Parser<'a> {
             self.i += 1;
             match self.consume_node(tok) {
                 None => break,
-                Some(node) => Self::unpack_node(&mut self.nodes, node)?,
+                Some(node) => self.nodes.push(node?),
             }
             if self.nodes.is_empty()
                 || check(unsafe { self.nodes.get_unchecked(self.nodes.len() - 1) })
@@ -801,80 +827,12 @@ impl<'a> Parser<'a> {
         Ok(nodes)
     }
 
+    #[inline(never)]
     fn second_pass(&mut self) -> Status {
-        let mut i = 0;
-        'outer: while i < self.nodes.len() {
-            let node = &self.nodes[i];
-            match node {
-                // Unwrap singleton conditions
-                Node::Group(g) if g.is_empty() => {}
-                Node::Group(g) if g.len() == 1 => {
-                    let Node::Group(mut g) = std::mem::take(&mut self.nodes[i]) else {
-                        unsafe { std::hint::unreachable_unchecked() }
-                    };
-                    self.nodes[i] = std::mem::take(&mut g[0]);
-                }
-                Node::Group(g) => {
-                    for j in 1..g.len() {
-                        if !matches!(g[j], Node::Line) {
-                            i += 1;
-                            continue 'outer;
-                        }
-                    }
-                    let Node::Group(mut g) = std::mem::take(&mut self.nodes[i]) else {
-                        unsafe { std::hint::unreachable_unchecked() }
-                    };
-                    self.nodes[i] = std::mem::take(&mut g[0]);
-                }
-                // Apply to the partial operator expressions
-                Node::MonadicOp(_) => {
-                    if i == 0 {
-                        return err!(Syntax, "Missing operator parameter.");
-                    }
-                    let last = self.nodes.remove(i - 1);
-                    let Node::MonadicOp(o) = std::mem::take(&mut self.nodes[i - 1]) else {
-                        unsafe { std::hint::unreachable_unchecked() }
-                    };
-
-                    self.nodes[i - 1] = Node::Op(o, Box::new(last), Box::new(None));
-                    i -= 1;
-                }
-                Node::DyadicOp(_) => {
-                    if i == 0 || i == self.nodes.len() - 1 {
-                        return err!(Syntax, "Missing operator parameter.");
-                    }
-                    let mut last = self.nodes.remove(i - 1);
-                    let mut next = self.nodes.remove(i);
-                    // Swap dyadic operand arguments
-                    if let Node::MonadicOp(OpHead::Operator(o)) = next
-                        && o.get_name() == b"`"
-                    {
-                        next = self.nodes.remove(i);
-                        std::mem::swap(&mut last, &mut next);
-                    }
-
-                    let Node::DyadicOp(o) = std::mem::take(&mut self.nodes[i - 1]) else {
-                        unsafe { std::hint::unreachable_unchecked() }
-                    };
-                    self.nodes[i - 1] = Node::Op(o, Box::new(last), Box::new(Some(next)));
-                    i -= 1;
-                }
-                _ => {}
-            }
-
-            i += 1;
-        }
-
-        // Early return
         if !Self::should_pass(&self.nodes) {
-            Ok(())
-        } else {
-            self.third_pass()
+            return Ok(());
         }
-    }
 
-    #[inline(always)]
-    fn third_pass(&mut self) -> Status {
         let out = &mut self.buf2;
         out.clear();
         std::mem::swap(&mut self.nodes, out);
@@ -889,7 +847,9 @@ impl<'a> Parser<'a> {
             };
 
             let b = match out.pop() {
-                Some(Node::Function(Function::Builtin(builtin))) => builtin,
+                Some(Node::Function(Function::Builtin(builtin))) if builtin.s.is_foldable() => {
+                    builtin
+                }
                 Some(node) => {
                     self.nodes.push(Node::Type(right));
                     out.push(node);
@@ -933,9 +893,14 @@ impl<'a> Parser<'a> {
 
     #[inline]
     fn should_pass(nodes: &[Node<'a>]) -> bool {
-        nodes
-            .windows(2)
-            .any(|w| matches!(w[0], Node::Function(Function::Builtin(_))) && Self::is_const(&w[1]))
+        nodes.iter().enumerate().any(|(j, n)| {
+            matches!(n, Node::Function(Function::Builtin(_)))
+                && matches!(nodes.get(j + 1), Some(Node::Type(_)))
+                && !Self::is_fn(nodes.get(j + 2))
+                && (j == 0
+                    || matches!(nodes[j - 1], Node::Type(_))
+                    || Self::is_fn(Some(&nodes[j - 1])))
+        })
     }
 
     #[inline]
@@ -1029,7 +994,6 @@ impl<'a> Debug for Node<'a> {
             }
             Node::Colon => write!(f, "Colon"),
             Node::Lazy(n) => write!(f, "Lazy({n:?})"),
-            Node::Two(a, b) => write!(f, "...[{a:?}, {b:?}]"),
         }
     }
 }
@@ -1059,7 +1023,7 @@ impl<'a> Display for Node<'a> {
             Node::Op(o, l, r) => {
                 write!(f, "{l}")?;
                 write!(f, "{o}")?;
-                if let Some(r) = &**r {
+                if let Some(r) = &r {
                     write!(f, "({r})")?;
                 }
                 Ok(())

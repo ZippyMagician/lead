@@ -1,21 +1,14 @@
-use std::cell::RefCell;
 use std::fmt::{self, Debug, Display};
 use std::rc::Rc;
 
 use crate::builtins::symbols::Symbol;
 use crate::internals::FTable;
-use crate::parse::Node;
 use crate::scope::{Guard, Scope};
 use crate::types::Type;
 use crate::types::list::List;
 use crate::utils::Arena;
 use crate::utils::error::Status;
 use crate::utils::function::*;
-
-thread_local! {
-    /// Used by `Callable`
-    static BUFFER: RefCell<Vec<Vec<Node<'static>>>> = RefCell::new(Vec::new());
-}
 
 pub trait FunctionDef {
     fn def(self) -> &'static Def;
@@ -43,6 +36,17 @@ impl FunctionDef for WrappedDef {
         match self {
             Self::Symbol(s) => s.get_name(),
             Self::Interpreter(s) => s.get_name(),
+        }
+    }
+}
+
+impl WrappedDef {
+    // FIXME: See `builtins::Symbol`
+    #[inline(always)]
+    pub fn is_foldable(&self) -> bool {
+        match self {
+            Self::Symbol(s) => s.is_foldable(),
+            _ => false,
         }
     }
 }
@@ -287,24 +291,13 @@ impl Callable {
                 guard.reset();
                 self.s.borrow_mut().set_instant_static("y", y);
 
-                let mut buf = BUFFER.with(|p| p.borrow_mut().pop()).unwrap_or_default();
-                let res = e.exec_block(&self.f, &mut buf);
-                buf.clear();
-                BUFFER.with(|p| p.borrow_mut().push(buf));
-
-                _ = res?;
+                e.exec_block(&self.f)?;
                 e.right.take().unwrap_or_else(|| List::empty().into()).to_list()
             });
             res.map(Type::from)
         } else {
             self.s.borrow_mut().set_static("y", a);
-
-            let mut buf = BUFFER.with(|p| p.borrow_mut().pop()).unwrap_or_default();
-            let res = e.exec_block(&self.f, &mut buf);
-            buf.clear();
-            BUFFER.with(|p| p.borrow_mut().push(buf));
-
-            _ = res?;
+            e.exec_block(&self.f)?;
             Ok(e.right.unwrap_or_else(|| List::empty().into()))
         }
     }
@@ -329,12 +322,7 @@ impl Callable {
                 s.set_instant_static("y", y);
                 drop(s);
 
-                let mut buf = BUFFER.with(|p| p.borrow_mut().pop()).unwrap_or_default();
-                let res = e.exec_block(&self.f, &mut buf);
-                buf.clear();
-                BUFFER.with(|p| p.borrow_mut().push(buf));
-
-                _ = res?;
+                e.exec_block(&self.f)?;
                 e.right.take().unwrap_or_else(|| List::empty().into()).to_list()
             });
             res.map(Type::from)
@@ -344,12 +332,7 @@ impl Callable {
             s.set_static("y", b);
             drop(s);
 
-            let mut buf = BUFFER.with(|p| p.borrow_mut().pop()).unwrap_or_default();
-            let res = e.exec_block(&self.f, &mut buf);
-            buf.clear();
-            BUFFER.with(|p| p.borrow_mut().push(buf));
-
-            _ = res?;
+            e.exec_block(&self.f)?;
             Ok(e.right.unwrap_or_else(|| List::empty().into()))
         }
     }

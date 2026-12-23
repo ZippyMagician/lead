@@ -411,16 +411,15 @@ pub(crate) fn wrapped(f: Type, a: &Arena, s: &Scope) -> Status<Function> {
             let mut exec = Exec::new_imm(a.clone(), s.clone());
 
             if nodes.last().is_none_or(|n| is_instant(&n, &s)) {
-                let mut v = Vec::with_capacity(nodes.len());
-                // SAFETY: `v` is dropped following this, so it doesn't need to be `'static`.
-                // However, the compiler does not know that.
-                exec.exec_block(std::mem::transmute(nodes.as_slice()), &mut v)?;
+                // SAFETY: This is dropped following this, so it doesn't need to be `static.
+                // However, the compiler doesn't know that.
+                exec.exec_block(std::mem::transmute(nodes.as_slice()))?;
                 exec.right
                     .take()
                     .map(Function::scalar)
                     .ok_or_else(|| err!(Domain, "'$.' expected instant value."; ?))
             } else {
-                exec.exec_train(nodes)
+                exec.exec_train(nodes.as_slice())
             }
         },
         Type::Map(map) => Ok(function!(99, [99, 99], move |a, b, o| {

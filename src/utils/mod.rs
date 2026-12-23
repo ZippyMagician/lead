@@ -91,6 +91,10 @@ fn escape_str_inner<'a>(s: &'a str, i: usize) -> Cow<'a, str> {
 }
 
 #[inline]
+pub fn is_instant_slice(nodes: &[Node<'_>], scope: &Scope) -> bool {
+    nodes.last().is_none_or(|n| is_instant(n, scope))
+}
+
 pub fn is_instant(node: &Node<'_>, scope: &Scope) -> bool {
     use Node::*;
     match node {
@@ -98,7 +102,7 @@ pub fn is_instant(node: &Node<'_>, scope: &Scope) -> bool {
         Assign { body, .. } if body.last().is_none_or(|n| is_instant(n, scope)) => true,
         Literal(s) => scope.borrow().with(s, |m| m.is_instant()).is_some_and(|n| n),
         LiteralInternal(s) => scope.borrow().internals.borrow().is_instant(s),
-        Group(body) => body.last().is_none_or(|n| is_instant(n, scope)),
+        Group(body) => is_instant_slice(body, scope),
         // lmao
         Accessor(AccessorHead::Literal(head), body) => scope
             .borrow()

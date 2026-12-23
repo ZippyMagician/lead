@@ -255,3 +255,9 @@ impl Display for Type {
         }
     }
 }
+
+#[test]
+fn types_sizes() {
+    println!("size_of<Map>  = {}", std::mem::size_of::<Map>());
+    println!("size_of<Type> = {}", std::mem::size_of::<Type>());
+}

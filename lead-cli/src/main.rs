@@ -128,7 +128,7 @@ fn eval<'a>(code: &'a str, args: &Args, parser: &mut Parser<'a>, exec: &mut Exec
         return Err(e);
     }
 
-    if let Err(e) = exec.exec(parser.nodes()) {
+    if let Err(e) = exec.exec(parser.borrow_nodes()) {
         exec.right = None;
         return Err(e);
     }

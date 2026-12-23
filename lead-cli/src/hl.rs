@@ -47,6 +47,7 @@ pub(crate) enum Tag {
     Colon,
     Dot,
     Tag,
+    #[allow(unused)]
     Rank,
     Ctrl,
     Whitespace,
@@ -133,22 +134,22 @@ pub(crate) fn parse<'a>(src: &'a str, toks: &'a [(TokenTag, &'a str)]) -> Vec<To
             TokenTag::String => Tag::String,
             TokenTag::Literal => Tag::Literal,
             TokenTag::Symbol => Tag::Symbol,
-            TokenTag::Operator if s == "@" && i < toks.len() - 1 => {
-                let begin = i;
-                if matches!(toks[i + 1].0, TokenTag::Number | TokenTag::Float) {
-                    i += 1;
-                    let s = toks[i].1;
-                    end = s.as_ptr().addr() - base + s.len();
-                }
-                if i < toks.len() - 1 && matches!(toks[i + 1].0, TokenTag::Number | TokenTag::Float)
-                {
-                    i += 1;
-                    let s = toks[i].1;
-                    end = s.as_ptr().addr() - base + s.len();
-                }
-
-                if begin != i { Tag::Rank } else { Tag::Operator }
-            }
+            // TokenTag::Operator if s == "@" && i < toks.len() - 1 => {
+            //     let begin = i;
+            //     if matches!(toks[i + 1].0, TokenTag::Number | TokenTag::Float) {
+            //         i += 1;
+            //         let s = toks[i].1;
+            //         end = s.as_ptr().addr() - base + s.len();
+            //     }
+            //     if i < toks.len() - 1 && matches!(toks[i + 1].0, TokenTag::Number | TokenTag::Float)
+            //     {
+            //         i += 1;
+            //         let s = toks[i].1;
+            //         end = s.as_ptr().addr() - base + s.len();
+            //     }
+            //
+            //     if begin != i { Tag::Rank } else { Tag::Operator }
+            // }
             TokenTag::Operator => Tag::Operator,
             TokenTag::Tab | TokenTag::Newline => Tag::Whitespace,
             TokenTag::OpenBracket => {
