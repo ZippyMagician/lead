@@ -9,6 +9,7 @@ use std::hint;
 use std::rc::Rc;
 
 use super::scalar::{self, Boxed, Scalar};
+use crate::check;
 use crate::utils::Arena;
 use crate::utils::display_boxed_lines;
 use crate::utils::error::{Status, err};
@@ -505,7 +506,7 @@ impl List {
             Ok(vec![self.clone()])
         } else {
             let ct: usize = self.rank().iter().take(dims).product();
-            unsafe { std::hint::assert_unchecked(self.len() % ct == 0) }
+            check!(self.len() % ct == 0);
 
             let size = self.len() / ct;
             let mut v = Vec::with_capacity(size);
@@ -656,7 +657,7 @@ impl<T: Scalar> Array<T> {
 
     #[inline(always)]
     pub fn dims(&self) -> usize {
-        unsafe { std::hint::assert_unchecked(self.rk.len() == self.ds) };
+        check!(self.rk.len() == self.ds);
         self.ds
     }
 
@@ -711,8 +712,8 @@ impl<T: Scalar> Array<T> {
 
     #[inline(always)]
     pub(crate) fn sliced(&self, start: usize, end: usize, r: &[usize]) -> Self {
-        debug_assert!(start <= end);
-        debug_assert!(end <= self.len());
+        check!(start <= end);
+        check!(end <= self.len());
         Self { dt: self.dt.sliced(start, end), ds: r.len(), rk: SmallVec::from_slice(r) }
     }
 
@@ -801,7 +802,7 @@ impl<T: Scalar> Array<T> {
             Ok(vec![self.clone()])
         } else {
             let ct: usize = self.rank().iter().take(dims).product();
-            unsafe { std::hint::assert_unchecked(self.len() % ct == 0) }
+            check!(self.len() % ct == 0);
 
             let size = self.len() / ct;
             let mut v = Vec::with_capacity(size);
@@ -880,9 +881,7 @@ impl Display for Array<Boxed> {
             let mut strings: Vec<Vec<&str>> = Vec::with_capacity(self.len());
 
             let cols = self.rank()[0];
-            unsafe {
-                std::hint::assert_unchecked(self.len() % cols == 0);
-            }
+            check!(self.len() % cols == 0);
             let rows = self.len() / cols;
 
             let mut xs = vec![0; cols];
@@ -1005,9 +1004,7 @@ macro_rules! impl_display {
                     let mut y = 1;
                     #[allow(unused_mut)]
                     let mut cols = self.rank()[0];
-                    unsafe {
-                        std::hint::assert_unchecked(self.len() % cols == 0);
-                    }
+                    check!(self.len() % cols == 0);
                     let rows = self.len() / cols;
 
                     impl_display_inner!([$($t)*], self, cols, formatted, x, strings);
@@ -1020,7 +1017,7 @@ macro_rules! impl_display {
                     for row in 0..rows {
                         for col in 0..cols {
                             let word = &strings[row * cols + col];
-                            assert!(word.len() == 1, "Internal error");
+                            check!(word.len() == 1, "Internal error in formatting");
                             let word = word[0];
                             if self.dims() == 1 {
                                 write!(f, "{}", word)?;
@@ -1072,6 +1069,8 @@ impl<T: Scalar> Scalars<T> {
     #[inline(always)]
     pub(crate) fn list(&self) -> &[T] {
         // SAFETY: Creator must guarantee boundaries
+        check!(self.e <= self.v.len(), "Slice end out of bounds.");
+        check!(self.e >= self.s, "Slice start greater than end.");
         &self.v[self.s..self.e]
     }
 
@@ -1089,7 +1088,7 @@ impl<T: Scalar> Scalars<T> {
 
     #[inline(always)]
     pub(crate) fn len(&self) -> usize {
-        unsafe { std::hint::assert_unchecked(self.e >= self.s) }
+        check!(self.e >= self.s, "Slice start greater than end.");
         self.e - self.s
     }
 

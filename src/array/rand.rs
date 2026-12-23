@@ -30,6 +30,10 @@ pub(crate) fn shuffle_inner<T: Scalar>(
         let j = rng.random_range(i..n);
         if i != j {
             unsafe {
+                // SAFETY: j in i..n (exclusive) where n == chunks.len(), thus the assertion is
+                // sound.
+                // The two indices are not equal as per above, and exactly `size` size, thus the
+                // swap is sound too.
                 std::hint::assert_unchecked(j < chunks.len());
                 std::ptr::swap_nonoverlapping(chunks[i].as_mut_ptr(), chunks[j].as_mut_ptr(), size);
             }
@@ -50,6 +54,7 @@ pub(crate) fn shuffle_inner_upto<T: Scalar>(
         let j = rng.random_range(i..n);
         if i != j {
             unsafe {
+                // SAFETY: See above
                 std::hint::assert_unchecked(j < chunks.len());
                 std::ptr::swap_nonoverlapping(chunks[i].as_mut_ptr(), chunks[j].as_mut_ptr(), size);
             }

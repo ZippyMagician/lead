@@ -8,7 +8,6 @@ pub mod symbols;
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::fmt::Write;
-use std::hint::assert_unchecked;
 use std::rc::Rc;
 
 use super::function::{Callable, Function};
@@ -21,6 +20,28 @@ use super::utils::number::ZERO;
 use ordered_float::{FloatCore, OrderedFloat};
 
 pub type Arena = Rc<RefCell<heap::Heap>>;
+
+/// `debug_assert` with a hint for release builds.
+#[macro_export]
+macro_rules! check {
+    ($cond:expr $(,)?) => {
+        if ::std::cfg!(debug_assertions) {
+            ::std::assert!($cond);
+        } else {
+            #[allow(unused_unsafe)]
+            unsafe { ::std::hint::assert_unchecked($cond) }
+        }
+    };
+
+    ($cond:expr, $($arg:tt)*) => {
+        if ::std::cfg!(debug_assertions) {
+            ::std::assert!($cond, $($arg)*);
+        } else {
+            #[allow(unused_unsafe)]
+            unsafe { ::std::hint::assert_unchecked($cond) }
+        }
+    };
+}
 
 #[inline(always)]
 pub fn maybe_utf8(v: Type) -> Status<String> {
@@ -40,17 +61,13 @@ pub fn maybe_utf8(v: Type) -> Status<String> {
 
 #[inline]
 pub fn escape_str<'a>(s: &'a str) -> Cow<'a, str> {
-    if let Some(i) = s.find('\\') {
-        escape_str_inner(s, i)
-    } else {
-        Cow::Borrowed(s)
-    }
+    if let Some(i) = s.find('\\') { escape_str_inner(s, i) } else { Cow::Borrowed(s) }
 }
 
 fn escape_str_inner<'a>(s: &'a str, i: usize) -> Cow<'a, str> {
     let mut build = String::with_capacity(s.len());
     build.push_str(&s[..i]);
-    
+
     let mut chars = s[i..].chars();
     while let Some(c) = chars.next() {
         match c {
@@ -65,7 +82,7 @@ fn escape_str_inner<'a>(s: &'a str, i: usize) -> Cow<'a, str> {
                     build.push(n);
                 }
                 None => build.push('\\'),
-            }
+            },
             c => build.push(c),
         }
     }
@@ -197,7 +214,7 @@ pub(crate) fn display_boxed_lines(
         hori = BOXES[10];
         vert = BOXES[9];
         let mask = mask as usize;
-        assert_unchecked(mask < 16);
+        check!(mask < 16);
         collected[0].push(BOXES_TL[mask]);
         collected[my + 1].push(BOXES_BL[mask]);
         for _ in 0..mx + 2 {

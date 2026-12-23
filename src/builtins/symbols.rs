@@ -15,6 +15,7 @@ use crate::array::rand::{
     shuffle as array_shuffle, shuffle_inner, shuffle_inner_upto, shuffle_upto,
 };
 
+use crate::check;
 use crate::function::Opts;
 use crate::types::Type;
 use crate::types::list::{Array, INLINE_SIZE, List};
@@ -736,8 +737,8 @@ pub(crate) fn gradeup(a: List, o: &Opts) -> Status<List> {
         };
 
         let l = a.ranked(a.dims() - 1)?;
-        s.sort_by(|&i, &j| unsafe {
-            hint::assert_unchecked(i >= 0 && j >= 0);
+        s.sort_by(|&i, &j| {
+            check!(i >= 0 && j >= 0);
             l[i as usize].cmp(&l[j as usize])
         });
 
@@ -815,8 +816,8 @@ pub(crate) fn gradedown(a: List, o: &Opts) -> Status<List> {
         };
 
         let l = a.ranked(a.dims() - 1)?;
-        s.sort_by(|&i, &j| unsafe {
-            hint::assert_unchecked(i >= 0 && j >= 0);
+        s.sort_by(|&i, &j| {
+            check!(i >= 0 && j >= 0);
             l[j as usize].cmp(&l[i as usize])
         });
 
@@ -1269,7 +1270,7 @@ pub(super) fn transpose_keys(a: Type, o: &Opts) -> Status<Type> {
     }
 
     apply_loosem(&o.a, a, leading as u8, |a| {
-        debug_assert!(a.dims() >= 2, "'=' monad lost some checks.");
+        check!(a.dims() >= 2, "'=' monad lost some checks.");
         let leading = a.dims();
         let mut rank = SmallVec::from(a.rank());
         rank.swap(leading - 2, leading - 1);

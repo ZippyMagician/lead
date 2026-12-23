@@ -35,10 +35,7 @@ macro_rules! for_1 {
 
             let lists = $a.list();
             let size = $a.rank()[0];
-            #[allow(unused_unsafe)]
-            unsafe {
-                ::std::hint::assert_unchecked(lists.len() % size == 0)
-            };
+            $crate::check!(lists.len() % size == 0);
             for i in 0..lists.len() / size {
                 let $v = &lists[i * size..i * size + size];
                 let $r = size;
@@ -61,7 +58,7 @@ macro_rules! for_n {
             let axis = usize::min($a.dims(), $n);
             let $r = &$a.rank()[0..axis];
             let size: usize = $r.iter().product();
-            unsafe { ::std::hint::assert_unchecked(lists.len() % size == 0) };
+            $crate::check!(lists.len() % size == 0);
             for $v in lists.chunks_exact(size) {
                 {
                     $b
@@ -426,8 +423,8 @@ pub(crate) fn pad_rank<T>(
 where
     T: Scalar,
 {
-    debug_assert!(!vr.is_empty(), "Empty list passed");
-    debug_assert!(vr.len() <= r.len(), "Padding too small");
+    crate::check!(!vr.is_empty(), "Empty list passed");
+    crate::check!(vr.len() <= r.len(), "Padding too small");
 
     if vr == r {
         return Ok((v.to_vec(), SmallVec::from_slice(vr)));
