@@ -8,11 +8,7 @@ WIP general documentation + specs for lead and it's differences with `ayr`.
 * [Trains](#trains)
 * [Symbols](#symbols)
 * [Binders](#binders)
-s* [Library builtins](#library-builtins)
-[]import 'op'.
-
-soperator block that triggers this behavior is placed in this file (in the nanoseconds for literals, for example sIf importing `op`, note that the parsing step will become *marginally* slower for accessing items from the environment. Although the difference
-is slight, it does exist, thus any 
+* [Library builtins](#library-builtins)
 * [FFI](#ffi)
 * [Internals](#internals)
 
@@ -111,19 +107,21 @@ C
 ```
 Strings also support basic escaped characters, those being `\\n`, `\\t`, `\\'`, `\\0`.
 
+As strings are stored as `u8` bytes, and not `u32` codepoints, the same attention must be paid to non-ascii strings one would in another language with similar data types.
+
 #### General Lists
 Each list has a rank, which denotes its shape. For instance, the 3 x 2 primitive list:
 ```
 0 0 0
 0 0 0
 ```
-As list gains dimensions, these are represented by a new number being appended to the rank, representing the size in that dimension. This array has `3` rows and `2` columns<br>
+As list gains dimensions, these are represented by a new integer in the rank, representing the size in that dimension. This array has `3` columns and `2` rows<br>
 These could also be referred to as **axes**: the first axis is the newest dimension; in this case being the *rows*. A one dimensional array's first axis would be its *columns*.
 
 As in J, the rank grows outwards. The first value will always be the first axis, the second will always be the second, and so on. In pure mathematics, the above list would be considered 2 x 3, for example.
 
 ### Symbols and Operators
-A symbol refers to a built in ascii symbol that denotes a monadic/dyadic function. An operator, or binder, refers to a symbol that monadically and/or dyadically takes a symbol and does something with them. 
+A symbol refers to a built-in ascii symbol that denotes a monadic/dyadic function. An operator, or binder, refers to a symbol that monadically and/or dyadically takes a function and does something with them. 
 For example, take the `+` (add) symbol, `-` (subtract/negate) symbol, `>` (first) symbol, and the `&` (atop) operator:
 
 ```
@@ -135,7 +133,7 @@ For example, take the `+` (add) symbol, `-` (subtract/negate) symbol, `>` (first
 _5 _7 _9
 ```
 Some symbols feature overloads dependent on the types passed. For instance, monadic `+` is both absolute value, and a numeric cast.
-`-` monadically is negation, boolean negation, and swaps the case of characters.
+`-` monadically is negation, boolean negation, and swaps the case of ascii characters in a byte string.
 
 The same is true for operators, `&` is *bind* when provided an instant as argument (List or Map).
 
@@ -150,9 +148,10 @@ is equivalent to JS'
 if (COND) { IF }
 else { ELSE }
 ```
+Although, there is no method to early return from the statement. There are no ways of creating loops, or any similar control flow in the language, besides the above conditional, `".`, and any extant behavior deliverable from the two.
 
 ### Syntactic Ambiguity
-As a result of the limited characters available within ASCII, and my own questionable design choices, there is some sketchy ambiguity within
+As a result of the limited characters available within ASCII, and my own questionable design choices, there's some sketchy ambiguity within
 certain statements. Anyways, I'll provide them below. There's probably some weird edge case I've missed somewhere..
 
 Some of these are addressed in other sections
@@ -174,7 +173,7 @@ The true final boss. Below:
 ```
 [:] { name: expr ; name2: expr }
 ```
-- Destructuring
+- Destructuring, must contain at least one `:` and one literal.
 ```
     x [ [x:] : 1 2 3
 1
@@ -212,7 +211,7 @@ They are defined with the syntax `<name> : <expression>`. These can be constant 
 All function definitions are one line by default, so a block is necessary to create larger function bodies.
 
 ## Trains
-There are two types of trains: partial trains and J-style trains. First the default, J-style:<br>
+There are two types of trains: partial trains and APL-style trains. First the default, APL-style:<br>
 *Key: lowercase letters represent symbols and uppercase represent immediates*
 
 ```
@@ -224,8 +223,6 @@ A (f g h) B      -> (A f B) g A h B
 (f g h i) A      -> f (g A) h i A
 ..etc
 ```
-Note that this is not an exhaustive list, there may be some edge cases not included.
-
 Partial trains are also present in lead, and are usable by prefixing a train with `:`. For example:
 ```
 (: f g h) A      -> f g h A
@@ -319,6 +316,7 @@ TODO. Some basic standard library features are provided by me, and baked into th
     []import 'math'
     []import 'str'
     []import 'ops'
+    []import 'time'
 As I think of useful features, I'll throw them in. Some of the current functions will probably become symbols.
 
 If importing `ops`, note that the parsing step will become *marginally* slower for accessing items from the environment. Although the difference
@@ -365,8 +363,6 @@ And then in lead
     test.do_things _65 _4
 65 4
 ```
-`[]extern` and `[]link` serve as semi pre-processed internals, allowing them to be passed as values despite yielding functions.
-
 Additionally, linking to general foreign functions via the C ABI is also supported. For example,
 ```
     []extern'libc.so'
@@ -374,6 +370,7 @@ Additionally, linking to general foreign functions via the C ABI is also support
     printf <'Hello, World!'
 Hello, World!
 ```
+Currently the linked library must be a direct path to the shared object file, there is no way to provide search paths.
 
 ## Quick examples
 As I think of them
@@ -384,23 +381,15 @@ As I think of them
 
     -- comparison
     enc:{{(y):(x,`2|y)v y%2)x}}@1 0&`()
-    enc2:()&{{(*/0=,y):x)(x,`2|y)v y%2}}@=@1
+    enc2:()&{{(*/|,y):x)(x,`2|y)v y%2}}@=@1
 
-enc is a version of `#:` I implemented in `ayr`. Not only does `enc2` represent `B:` / `ENC` (see above), which is a matrix output of binary representations of
+Outdated since lead's `#:` does this too and is kuch faster: enc is a version of `#:` I implemented in `ayr`. Not only does `enc2` represent `B:` / `ENC` (see above), which is a matrix output of binary representations of
 each inputted integer, it is also ~*15x* faster.. thought that was an interesting example to include. Sometimes I forget how useful array languages can be for
 certain calculations
 
-Some notes
-
     n (],@>@0`#":&:(id#)) A -- lead
+    n (],`":#":&:(~:#)) A
     A (],`"\:]:#":i:&#) n  DS. ayr
-
-Originally ayr featured implicit unboxing in practically any case, which differs from current lead design. Theoretically,
-```
-],`":]:#":id&#
-```
-would be possible should `":` support implicit unboxing, as well as the train modifiers such as `]:` be reimplemented. I could see a valid argument
-for the case of each indeed supporting this feature, especially each atom. Or perhaps some kind of depth operator? I recall something similar in `ayr`
 
 ## Internals
 List will be updated as more internals are introduced. These generally are either system functions or modifiable values that alter the behaviour of the interpreter.
