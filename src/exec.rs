@@ -17,6 +17,7 @@ pub struct Exec {
 
     pub silent: bool,
     pub(crate) block: bool,
+    pub(crate) no_gc: bool,
     pub(crate) reference: Option<(Rc<Callable>, Rank)>,
     pub right: Option<Type>,
 }
@@ -24,12 +25,28 @@ pub struct Exec {
 impl Exec {
     #[inline]
     pub fn new(arena: Arena, scope: Scope) -> Self {
-        Self { scope, arena: arena, silent: false, block: false, reference: None, right: None }
+        Self {
+            scope,
+            arena: arena,
+            silent: false,
+            block: false,
+            no_gc: false,
+            reference: None,
+            right: None,
+        }
     }
 
     #[inline]
     pub fn new_imm(arena: Arena, scope: Scope) -> Self {
-        Self { scope, arena: arena, silent: false, block: true, reference: None, right: None }
+        Self {
+            scope,
+            arena: arena,
+            silent: false,
+            block: true,
+            no_gc: true, // blocks don't gc
+            reference: None,
+            right: None,
+        }
     }
 
     #[inline]
@@ -40,7 +57,7 @@ impl Exec {
     #[inline]
     pub(crate) fn run_gc(&self) {
         let mut a = self.arena.borrow_mut();
-        if a.should_collect() {
+        if !self.no_gc && a.should_collect() {
             let trace = a.build_trace(self.scope.borrow().get_inner());
             a.collect(trace);
         }
@@ -55,9 +72,9 @@ impl Exec {
                 && !v.is_empty_strict()
             {
                 println!("{}", utils::maybe_utf8(v)?);
-                self.run_gc();
             }
         }
+        self.run_gc();
         Ok(())
     }
 
@@ -159,14 +176,20 @@ impl Exec {
                 Accessor(head, body) => {
                     let sc = self.scope.clone();
                     let s = sc.borrow();
-                    let map = match head {
-                        AccessorHead::Literal(head) => s.get(head)?.to_map()?,
-                        AccessorHead::Internal(head) => {
-                            s.internals.borrow().get(head).cloned()?.to_map()?
-                        }
-                    };
-                    let f = map.get_into(&body[0], &body[1..])?.as_function()?;
-                    self.right = Some(self.exec_function(f, line, &mut i)?);
+                    self.right = Some(match head {
+                        AccessorHead::Literal(head) => s.with(head, |m| {
+                            self.exec_function(
+                                m.as_map()?.get_into(&body[0], &body[1..])?.as_function()?,
+                                line,
+                                &mut i,
+                            )
+                        }).ok_or_else(|| err!(Scope, format!("Could not find value {head:?} in scope."); ?))?,
+                        AccessorHead::Internal(head) => self.exec_function(
+                            s.internals.borrow().get(head)?.as_map()?.get_into(&body[0], &body[1..])?.as_function()?,
+                            line,
+                            &mut i,
+                        ),
+                    }?);
                 }
                 #[cfg(feature = "wasm")]
                 Line => {
@@ -200,7 +223,7 @@ impl Exec {
     #[inline]
     fn exec_instant_slice<'a>(&mut self, nodes: &[Node<'a>]) -> Status<Type> {
         self.exec_line(nodes)?;
-        Ok(self.right.take().unwrap())
+        Ok(self.right.take().unwrap_or_else(|| List::empty().into()))
     }
 
     #[inline]
@@ -238,10 +261,13 @@ impl Exec {
             Map(m) => {
                 let mut map = map::Map::new();
                 for (key, value) in m {
-                    if utils::is_instant_slice(&value, &self.scope) {
-                        map.insert(key, self.exec_instant_slice(value)?);
+                    if utils::is_instant(value, &self.scope) {
+                        map.insert(key, self.exec_instant(value)?);
+                    } else if let Node::Group(g) = value {
+                        map.insert_function(key, self.exec_train(g)?)?;
                     } else {
-                        map.insert_function(key, self.exec_train(value)?)?;
+                        // FIXME: Could be better
+                        map.insert_function(key, self.exec_train(&[value.clone()])?)?;
                     }
                 }
                 Ok(map.into())
@@ -562,20 +588,30 @@ impl Exec {
                 let top = build.pop().unwrap();
                 let left = self.exec_instant(n)?;
                 if build.is_empty() {
-                    build.push(function!(move |a, b, o| top.dyadic_call(
-                        o.a,
-                        o.s,
-                        left.clone(),
-                        b.unwrap_or(a)
-                    )));
+                    build.push(function!(uses = [left, top.into()], |a, b, o| unsafe {
+                        crate::check!(o.c.len() == 2);
+                        let top = o.c[1].as_function_unchecked();
+                        top.dyadic_call(o.a, o.s, o.c[0].clone(), b.unwrap_or(a))
+                    }));
                 } else {
                     let rightfn = build.pop().unwrap();
-                    build.push(function!(move |a, b, o| {
-                        top.dyadic_call(o.a, o.s, left.clone(), rightfn.call_fn(o.a, o.s, a, b)?)
-                    }));
+                    build.push(function!(
+                        uses = [left, top.into(), rightfn.into()],
+                        |a, b, o| unsafe {
+                            crate::check!(o.c.len() == 3);
+                            let top = o.c[1].as_function_unchecked();
+                            let rightfn = o.c[2].as_function_unchecked();
+                            top.dyadic_call(
+                                o.a,
+                                o.s,
+                                o.c[0].clone(),
+                                rightfn.call_fn(o.a, o.s, a, b)?,
+                            )
+                        }
+                    ));
                 }
 
-                if i == 0 {
+                if i == end {
                     break;
                 }
                 i -= 1;
@@ -621,28 +657,36 @@ impl Exec {
             }
 
             if has_colon {
-                if build.is_empty() || i > 0 && utils::is_instant(&g[i - 1], &self.scope) {
+                if build.is_empty() || i > end && utils::is_instant(&g[i - 1], &self.scope) {
                     build.push(f);
                 } else {
                     let g = build.pop().unwrap();
-                    build.push(function!(move |a, b, o| f.monadic_call(
-                        o.a,
-                        o.s,
-                        g.call_fn(o.a, o.s, a, b)?
-                    )));
+                    build.push(function!(uses = [f.into(), g.into()], |a, b, o| unsafe {
+                        crate::check!(o.c.len() == 2);
+                        let f = o.c[0].as_function_unchecked();
+                        let g = o.c[1].as_function_unchecked();
+                        f.monadic_call(o.a, o.s, g.call_fn(o.a, o.s, a, b)?)
+                    }));
                 }
             } else {
                 if build.len() == 2 {
                     let g = build.pop().unwrap();
                     let h = build.pop().unwrap();
-                    build.push(function!(move |a, b, o| {
-                        g.dyadic_call(
-                            o.a,
-                            o.s,
-                            f.call_fn(o.a, o.s, a.clone(), b.clone())?,
-                            h.call_fn(o.a, o.s, a, b)?,
-                        )
-                    }));
+                    build.push(function!(
+                        uses = [f.into(), g.into(), h.into()],
+                        |a, b, o| unsafe {
+                            crate::check!(o.c.len() == 3);
+                            let f = o.c[0].as_function_unchecked();
+                            let g = o.c[1].as_function_unchecked();
+                            let h = o.c[2].as_function_unchecked();
+                            g.dyadic_call(
+                                o.a,
+                                o.s,
+                                f.call_fn(o.a, o.s, a.clone(), b.clone())?,
+                                h.call_fn(o.a, o.s, a, b)?,
+                            )
+                        }
+                    ));
                 } else {
                     build.push(f);
                 }
@@ -657,7 +701,12 @@ impl Exec {
         if build.len() == 2 {
             let f = build.pop().unwrap();
             let g = build.pop().unwrap();
-            Ok(function!(move |a, b, o| f.monadic_call(o.a, o.s, g.call_fn(o.a, o.s, a, b)?)))
+            Ok(function!(uses = [f.into(), g.into()], |a, b, o| unsafe {
+                crate::check!(o.c.len() == 2);
+                let f = o.c[0].as_function_unchecked();
+                let g = o.c[1].as_function_unchecked();
+                f.monadic_call(o.a, o.s, g.call_fn(o.a, o.s, a, b)?)
+            }))
         } else {
             build.pop().ok_or(Error::Syntax("Empty expression.".into()))
         }

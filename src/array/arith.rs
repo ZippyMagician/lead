@@ -2,7 +2,7 @@ use std::ops::*;
 
 use crate::types::list::Array;
 use crate::utils::error::err;
-use crate::utils::number::{ZERO, ONE};
+use crate::utils::number::{ONE, ZERO};
 use crate::utils::symbols::*;
 
 use ordered_float::{Float, OrderedFloat};

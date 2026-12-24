@@ -330,7 +330,7 @@ impl Window {
                     // unwrap boxed value
                     let t: &LeadType = b.unbox();
                     let r: &ReprType = std::mem::transmute(t);
-                    if r.tag != 1 {
+                    if r.tag != 2 {
                         return err!(Domain, "'[]link' function can only be passed lists.");
                     }
                     let l = &r.t.l;

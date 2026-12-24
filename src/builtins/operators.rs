@@ -54,20 +54,27 @@ pub(crate) fn atop_bind(l: Type, r: Type, _: &Arena, _: &Scope) -> Status<Functi
 
     if l.is_instant() {
         let r = unsafe { r.to_function_unchecked() };
-        Ok(function!(
-            @op; move |a, b, o| r.dyadic_call(o.a, o.s, l.clone(), b.unwrap_or(a))
-        ))
+        Ok(function!(uses = [l, r.into()], move |a, b, o| unsafe {
+            crate::check!(o.c.len() == 2);
+            let r = o.c[1].as_function_unchecked();
+            r.dyadic_call(o.a, o.s, o.c[0].clone(), b.unwrap_or(a))
+        }))
     } else if r.is_instant() {
         let l = unsafe { l.to_function_unchecked() };
-        Ok(function!(
-            @op; move |a, _, o| l.dyadic_call(o.a, o.s, a, r.clone())
-        ))
+        Ok(function!(uses = [l.into(), r], |a, _, o| unsafe {
+            crate::check!(o.c.len() == 2);
+            let l = o.c[0].as_function_unchecked();
+            l.dyadic_call(o.a, o.s, a, o.c[1].clone())
+        }))
     } else {
         let l = unsafe { l.to_function_unchecked() };
         let r = unsafe { r.to_function_unchecked() };
-        Ok(function!(
-            @op; move |a, b, o| l.monadic_call(o.a, o.s, r.call_fn(o.a, o.s, a, b)?)
-        ))
+        Ok(function!(uses = [l.into(), r.into()], |a, b, o| unsafe {
+            crate::check!(o.c.len() == 2);
+            let l = o.c[0].as_function_unchecked();
+            let r = o.c[1].as_function_unchecked();
+            l.monadic_call(o.a, o.s, r.call_fn(o.a, o.s, a, b)?)
+        }))
     }
 }
 
@@ -79,25 +86,35 @@ pub(crate) fn hook_default(l: Type, r: Type, _: &Arena, _: &Scope) -> Status<Fun
 
     if l.is_instant() {
         let r = unsafe { r.to_function_unchecked() };
-        Ok(function!(
-            @op; move |a, b, o| if let Some(b) = b {
+        Ok(function!(uses = [l, r.into()], |a, b, o| unsafe {
+            crate::check!(o.c.len() == 2);
+            let r = o.c[1].as_function_unchecked();
+            if let Some(b) = b {
                 r.dyadic_call(o.a, o.s, a, b)
-            } else { r.dyadic_call(o.a, o.s, l.clone(), a) }
-        ))
+            } else {
+                r.dyadic_call(o.a, o.s, o.c[0].clone(), a)
+            }
+        }))
     } else if r.is_instant() {
         let l = unsafe { l.to_function_unchecked() };
-        Ok(function!(
-            @op; move |a, b, o|
-                l.dyadic_call(o.a, o.s, a, b.unwrap_or_else(|| r.clone()))
-        ))
+        Ok(function!(uses = [l.into(), r], move |a, b, o| unsafe {
+            crate::check!(o.c.len() == 2);
+            let l = o.c[0].as_function_unchecked();
+            l.dyadic_call(o.a, o.s, a, b.unwrap_or_else(|| o.c[1].clone()))
+        }))
     } else {
         let l = unsafe { l.to_function_unchecked() };
         let r = unsafe { r.to_function_unchecked() };
-        Ok(function!(
-            @op; move |a, b, o| if let Some(b) = b {
+        Ok(function!(uses = [l.into(), r.into()], |a, b, o| unsafe {
+            crate::check!(o.c.len() == 2);
+            let l = o.c[0].as_function_unchecked();
+            let r = o.c[1].as_function_unchecked();
+            if let Some(b) = b {
                 l.dyadic_call(o.a, o.s, a, r.monadic_call(o.a, o.s, b)?)
-            } else { l.dyadic_call(o.a, o.s, a.clone(), r.monadic_call(o.a, o.s, a)?) }
-        ))
+            } else {
+                l.dyadic_call(o.a, o.s, a.clone(), r.monadic_call(o.a, o.s, a)?)
+            }
+        }))
     }
 }
 
@@ -139,10 +156,15 @@ pub(crate) fn over_rank(l: Type, r: Type, _: &Arena, _: &Scope) -> Status<Functi
     } else {
         let l = unsafe { l.to_function_unchecked() };
         let r = unsafe { r.to_function_unchecked() };
-        Ok(function!(move |a, b, o| if let Some(b) = b {
-            l.dyadic_call(o.a, o.s, r.monadic_call(o.a, o.s, a)?, r.monadic_call(o.a, o.s, b)?)
-        } else {
-            l.monadic_call(o.a, o.s, r.monadic_call(o.a, o.s, a)?)
+        Ok(function!(uses = [l.into(), r.into()], |a, b, o| unsafe {
+            crate::check!(o.c.len() == 2);
+            let l = o.c[0].as_function_unchecked();
+            let r = o.c[1].as_function_unchecked();
+            if let Some(b) = b {
+                l.dyadic_call(o.a, o.s, r.monadic_call(o.a, o.s, a)?, r.monadic_call(o.a, o.s, b)?)
+            } else {
+                l.monadic_call(o.a, o.s, r.monadic_call(o.a, o.s, a)?)
+            }
         }))
     }
 }
@@ -152,22 +174,27 @@ pub fn otherwise(l: Type, b: Type, _: &Arena, _: &Scope) -> Status<Function> {
     let f = l.to_function()?;
 
     if b.is_instant() {
-        Ok(function!(99, [99, 99], move |a, bb, o| {
+        Ok(function!(uses = [f.into(), b], 99, [99, 99], move |a, bb, o| unsafe {
+            crate::check!(o.c.len() == 2);
+            let f = o.c[0].as_function_unchecked();
             if let Some(bb) = bb {
                 match f.apply_rd(o.rd).dyadic_call(o.a, o.s, a, bb) {
-                    Err(_) => Ok(b.clone()),
+                    Err(_) => Ok(o.c[1].clone()),
                     ok => ok,
                 }
             } else {
                 match f.apply_rm(o.rm).monadic_call(o.a, o.s, a) {
-                    Err(_) => Ok(b.clone()),
+                    Err(_) => Ok(o.c[1].clone()),
                     ok => ok,
                 }
             }
         }))
     } else {
         let of = unsafe { b.to_function_unchecked() };
-        Ok(function!(99, [99, 99], move |a, bb, o| {
+        Ok(function!(uses = [f.into(), of.into()], 99, [99, 99], |a, bb, o| unsafe {
+            crate::check!(o.c.len() == 2);
+            let f = o.c[0].as_function_unchecked();
+            let of = o.c[1].as_function_unchecked();
             if let Some(bb) = bb {
                 if o.rd != [99, 99] {
                     let f = f.apply_rd(o.rd);
@@ -209,7 +236,9 @@ pub fn otherwise(l: Type, b: Type, _: &Arena, _: &Scope) -> Status<Function> {
 pub fn fold(f: Type, _: &Arena, _: &Scope) -> Status<Function> {
     let f = f.to_function()?;
 
-    Ok(function!(1, [0, 99], move |a, b, o| {
+    Ok(function!(uses = [f.into()], 1, [0, 99], |a, b, o| unsafe {
+        crate::check!(o.c.len() == 1);
+        let f = o.c[0].as_function_unchecked();
         if let Some(b) = b { each::reduce_groups(&f, a, b, o) } else { each::reduce(&f, a, o) }
     }))
 }
@@ -217,7 +246,9 @@ pub fn fold(f: Type, _: &Arena, _: &Scope) -> Status<Function> {
 #[inline]
 pub(crate) fn scan_table(f: Type, _: &Arena, _: &Scope) -> Status<Function> {
     let f = f.to_function()?;
-    Ok(function!(99, [99, 99], move |a, b, o| {
+    Ok(function!(uses = [f.into()], 99, [99, 99], |a, b, o| unsafe {
+        crate::check!(o.c.len() == 1);
+        let f = o.c[0].as_function_unchecked();
         if let Some(b) = b { each::table(&f, a, b, o) } else { each::scan(&f, a, o) }
     }))
 }
@@ -225,7 +256,9 @@ pub(crate) fn scan_table(f: Type, _: &Arena, _: &Scope) -> Status<Function> {
 #[inline]
 pub(crate) fn tie_commute(f: Type, _: &Arena, _: &Scope) -> Status<Function> {
     let f = f.to_function()?;
-    Ok(function!(move |a, b, o| {
+    Ok(function!(uses = [f.into()], |a, b, o| unsafe {
+        crate::check!(o.c.len() == 1);
+        let f = o.c[0].as_function_unchecked();
         if let Some(b) = b {
             f.dyadic_call(o.a, o.s, b, a)
         } else {
@@ -237,7 +270,9 @@ pub(crate) fn tie_commute(f: Type, _: &Arena, _: &Scope) -> Status<Function> {
 #[inline]
 pub(crate) fn each(f: Type, _: &Arena, _: &Scope) -> Status<Function> {
     let f = f.to_function()?;
-    Ok(function!(99, [99, 99], move |a, b, o| {
+    Ok(function!(uses = [f.into()], 99, [99, 99], |a, b, o| unsafe {
+        crate::check!(o.c.len() == 1);
+        let f = o.c[0].as_function_unchecked();
         let keys_a = if a.is_map() { a.to_map()?.key_values(o.a) } else { a.to_list() }?;
         if let Some(b) = b {
             let keys_b = if b.is_map() { b.to_map()?.key_values(o.a) } else { b.to_list() }?;
@@ -259,7 +294,9 @@ pub(crate) fn each(f: Type, _: &Arena, _: &Scope) -> Status<Function> {
 #[inline]
 pub(crate) fn eachatom(f: Type, _: &Arena, _: &Scope) -> Status<Function> {
     let f = f.to_function()?;
-    Ok(function!(0, [0, 0], move |a, b, o| {
+    Ok(function!(uses = [f.into()], 0, [0, 0], |a, b, o| unsafe {
+        crate::check!(o.c.len() == 1);
+        let f = o.c[0].as_function_unchecked();
         if let Some(b) = b {
             each::each_atom_dyad(&f, a, b, o)
         } else {
@@ -278,7 +315,9 @@ pub(crate) fn repeat_until(l: Type, r: Type, _: &Arena, _: &Scope) -> Status<Fun
             return err!(Domain, "'\".' cannot take negative count.");
         }
 
-        Ok(function!(99, [99, 99], move |mut a, b, o| {
+        Ok(function!(uses = [f.into()], 99, [99, 99], move |mut a, b, o| unsafe {
+            crate::check!(o.c.len() == 1);
+            let f = o.c[0].as_function_unchecked();
             let applied;
             if let Some(mut b) = b {
                 let f = if o.rd != [99, 99] {
@@ -312,7 +351,9 @@ pub(crate) fn repeat_until(l: Type, r: Type, _: &Arena, _: &Scope) -> Status<Fun
             }
         }
 
-        Ok(function!(99, [99, 99], move |a, b, o| {
+        Ok(function!(uses = [f.into()], 99, [99, 99], move |a, b, o| unsafe {
+            crate::check!(o.c.len() == 1);
+            let f = o.c[0].as_function_unchecked();
             let applied;
             if let Some(b) = b {
                 let f = if o.rd != [99, 99] {
@@ -353,15 +394,18 @@ pub(crate) fn repeat_until(l: Type, r: Type, _: &Arena, _: &Scope) -> Status<Fun
             }
         }))
     } else if r.is_function() {
-        let cond = unsafe { r.as_function_unchecked().clone() };
-        Ok(function!(99, [99, 99], move |mut a, b, o| {
+        //let cond = unsafe { r.as_function_unchecked().clone() };
+        Ok(function!(uses = [f.into(), r], 99, [99, 99], |mut a, b, o| unsafe {
             let applied;
+            crate::check!(o.c.len() == 2);
+            let f = o.c[0].as_function_unchecked();
+            let cond = o.c[1].as_function_unchecked();
             if let Some(b) = b {
                 let f = if o.rd != [99, 99] {
                     applied = f.apply_rd(o.rd);
                     &applied
                 } else {
-                    &f
+                    f
                 };
                 let mut p = f.dyadic_call(o.a, o.s, a, b.clone())?;
                 loop {
@@ -377,7 +421,7 @@ pub(crate) fn repeat_until(l: Type, r: Type, _: &Arena, _: &Scope) -> Status<Fun
                     applied = f.apply_rm(o.rm);
                     &applied
                 } else {
-                    &f
+                    f
                 };
                 let mut p;
                 loop {
@@ -422,10 +466,12 @@ pub(crate) fn wrapped(f: Type, a: &Arena, s: &Scope) -> Status<Function> {
                 exec.exec_train(nodes.as_slice())
             }
         },
-        Type::Map(map) => Ok(function!(99, [99, 99], move |a, b, o| {
+        Type::Map(map) => Ok(function!(uses = [map.into()], 99, [99, 99], |a, b, o| unsafe {
             if b.is_some() {
                 return err!(Argument, "'[:]{}$.' takes one arg.");
             }
+            crate::check!(o.c.len() == 1);
+            let map = o.c[0].as_map_unchecked();
             return match a.to_list()? {
                 List::Boxes(mut b) => {
                     for_0!(b; [k] = {

@@ -54,7 +54,7 @@ pub enum Node<'a> {
     /// Tag (bracketed word/symbol)
     Tag(Token<'a>),
     /// Map
-    Map(Vec<(&'a str, Vec<Node<'a>>)>),
+    Map(Vec<(&'a str, Node<'a>)>),
     /// Accessor
     Accessor(AccessorHead<'a>, Vec<&'a str>),
     /// Any function
@@ -762,7 +762,11 @@ impl<'a> Parser<'a> {
                 self.tokens.next_if(|(_, c)| *c == ";");
                 self.second_pass()?;
                 std::mem::swap(&mut nodes, &mut self.nodes);
-                body.push((*name, nodes));
+                if nodes.len() == 1 {
+                    body.push((*name, nodes.remove(0)));
+                } else {
+                    body.push((*name, Node::Group(nodes)));
+                }
             } else {
                 return err!(Syntax, "Unexpected token in map");
             }
@@ -1059,9 +1063,7 @@ impl<'a> Display for Node<'a> {
                 write!(f, "[:] {{ ")?;
                 for (key, value) in keys {
                     write!(f, "{key} : ")?;
-                    for n in value {
-                        write!(f, "{n}")?;
-                    }
+                    write!(f, "{value}")?;
                     write!(f, " ; ")?;
                 }
                 write!(f, "}} ")

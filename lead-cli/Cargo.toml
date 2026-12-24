@@ -25,7 +25,12 @@ path = "src/main.rs"
 
 [dependencies]
 lead-core.workspace = true
-mimalloc = "0.1.52"
+# mimalloc v3 is __MUCH__ slower than v2 currently.. not sure why
+# it seems to only apply for larger applications (mainly), and be slightly
+# slower for tiny allocations. However, this leads to pretty significant
+# slowdowns in things such as `~e7` and the repeated execution of blocks
+# i.e., `{{ .. }} ":`.
+mimalloc = { version = "0.1.52", features = ["override"] }
 rustyline = { version = "19.0.0", optional = true }
 
 [features]

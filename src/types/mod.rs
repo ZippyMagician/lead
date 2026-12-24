@@ -12,12 +12,19 @@ use list::{Array, List};
 use map::Map;
 use scalar::Scalar;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 #[repr(C, u8)]
 pub enum Type {
-    Function(Function) = 0,
-    List(List),
-    Map(Map),
+    // Technically not guaranteed, but `Option<Type>` will often optimize away the size increase.
+    // Technically it doesn't *need* to start at `1`, but I do it anyways.
+    Function(Function) = 1,
+    List(List) = 2,
+    Map(Map) = 3,
+    // Specifically for dead boxed values cleaned up by the `heap::Heap`, this should never be seen
+    // elsewhere in the code. I've used `::std::hint::unreachable_unchecked` to avoid losing
+    // performance.
+    #[default]
+    Empty = 4,
 }
 
 impl Type {
@@ -118,6 +125,14 @@ impl Type {
     }
 
     #[inline]
+    pub unsafe fn as_map_unchecked(&self) -> &Map {
+        match &self {
+            Self::Map(m) => m,
+            _ => unsafe { hint::unreachable_unchecked() },
+        }
+    }
+
+    #[inline]
     pub fn as_map_mut(&mut self) -> Status<&mut Map> {
         match self {
             Self::Map(m) => Ok(m),
@@ -158,6 +173,7 @@ impl Type {
             Self::Function(_) => true,
             Self::List(l) => l.is_empty(),
             Self::Map(m) => m.is_empty(),
+            _ => unsafe { hint::unreachable_unchecked() },
         }
     }
 
@@ -238,13 +254,6 @@ impl Ord for Type {
 
 impl Eq for Type {}
 
-impl Default for Type {
-    #[inline]
-    fn default() -> Self {
-        Self::List(List::empty())
-    }
-}
-
 impl Display for Type {
     #[inline]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -252,6 +261,7 @@ impl Display for Type {
             Self::Function(fc) => fc.fmt(f),
             Self::List(v) => v.fmt(f),
             Self::Map(m) => m.fmt(f),
+            _ => unsafe { hint::unreachable_unchecked() },
         }
     }
 }

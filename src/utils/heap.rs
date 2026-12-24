@@ -1,5 +1,7 @@
 use std::cell::RefCell;
 
+use crate::function::Function;
+use crate::parse::Node;
 use crate::types::Type;
 use crate::types::list::List;
 use crate::types::scalar::Boxed;
@@ -33,6 +35,7 @@ impl Heap {
         let mut free = self.free.borrow_mut();
         let mut live = self.live.borrow_mut();
         let p = if let Some(p) = free.pop() {
+            println!("--- USING ---\n{X:?}\n-------------", X = unsafe { &*p });
             unsafe {
                 *p = t;
             }
@@ -70,6 +73,7 @@ impl Heap {
                 keep.push(p);
             } else {
                 unsafe {
+                    println!("--- FREE ---\n{X:?}\n------------", X = &*p);
                     *p = Default::default();
                 } // cheapest type
                 free.push(p);
@@ -80,12 +84,63 @@ impl Heap {
         self.live.replace(keep);
     }
 
-    #[inline]
     fn trace(&self, t: &Type, stack: &mut Vec<Boxed>) {
-        if let Type::List(List::Boxes(b)) = t {
-            for x in b.list() {
-                self.trace_box(x, stack);
+        match t {
+            Type::List(List::Boxes(b)) => {
+                for x in b.list() {
+                    self.trace_box(x, stack);
+                }
             }
+            Type::Function(Function::Callable(c, _)) => {
+                for x in c.f.as_ref() {
+                    self.trace_node(x, stack);
+                }
+            }
+            Type::Function(Function::Derived(d, _)) => {
+                for t in d.c.as_ref() {
+                    self.trace(t, stack);
+                }
+            }
+            Type::Map(m) => {
+                for t in m.internal.values() {
+                    self.trace(t, stack);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    #[inline]
+    fn trace_slice(&self, s: &[Node<'_>], stack: &mut Vec<Boxed>) {
+        for n in s {
+            self.trace_node(n, stack);
+        }
+    }
+
+    #[inline]
+    fn trace_node(&self, n: &Node<'_>, stack: &mut Vec<Boxed>) {
+        match n {
+            Node::Type(t) => self.trace(t, stack),
+            Node::Group(g) => {
+                self.trace_slice(g, stack);
+            }
+            Node::Op(_, l, None) => self.trace_node(l, stack),
+            Node::Op(_, l, Some(r)) => {
+                self.trace_node(l, stack);
+                self.trace_node(&*r, stack);
+            }
+            Node::Assign { body, .. } => self.trace_slice(body, stack),
+            Node::If { cond, body, otherwise } => {
+                self.trace_node(cond, stack);
+                self.trace_slice(body, stack);
+                self.trace_slice(otherwise, stack);
+            }
+            Node::Map(m) => {
+                for (_, n) in m {
+                    self.trace_node(n, stack);
+                }
+            }
+            _ => {}
         }
     }
 

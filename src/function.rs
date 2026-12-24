@@ -11,14 +11,18 @@ use crate::utils::error::Status;
 use crate::utils::function::*;
 
 pub trait FunctionDef {
+    /// Get definition of builtin
     fn def(self) -> &'static Def;
+    /// Get name of builtin
     fn get_name(&self) -> &'static [u8];
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(C, u8)]
 pub enum WrappedDef {
+    /// Symbol definition
     Symbol(Symbol),
+    /// Interpreter provided definition (internal)
     Interpreter(FTable),
 }
 
@@ -72,21 +76,27 @@ pub enum DyadImpl {
 #[derive(Clone, Copy, Debug)]
 #[repr(C)]
 pub struct Def {
+    /// Monadic symbol
     pub m: (MonadImpl, u8),
+    /// Dyadic symbol
     pub d: (DyadImpl, [u8; 2]),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(C)]
 pub struct Rank {
+    /// Monadic rank
     pub m: u8,
+    /// Dyadic rank
     pub d: [u8; 2],
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(C)]
 pub struct Builtin {
+    /// Rank
     pub r: Rank,
+    /// Definition, either `Symbol` or `Internal`
     pub s: WrappedDef,
 }
 
@@ -105,7 +115,7 @@ impl Builtin {
     #[inline(always)]
     pub fn monadic_call(&self, ar: &Arena, s: &Scope, a: Type) -> Status<Type> {
         let (v, r) = &self.s.def().m;
-        let o = Function::build_opts(self.r.m, self.r.d, ar, s);
+        let o = Function::build_opts(self.r.m, self.r.d, ar, s, &[]);
         match v {
             MonadImpl::Applied(f) => f(a.to_list()?, &o).map(Type::List),
             MonadImpl::AppliedGeneral(f) => f(a, &o),
@@ -119,7 +129,7 @@ impl Builtin {
     #[inline(always)]
     pub fn dyadic_call(&self, ar: &Arena, s: &Scope, a: Type, b: Type) -> Status<Type> {
         let (v, r) = &self.s.def().d;
-        let o = Function::build_opts(self.r.m, self.r.d, ar, s);
+        let o = Function::build_opts(self.r.m, self.r.d, ar, s, &[]);
         match v {
             DyadImpl::Applied(f) => f(a.to_list()?, b.to_list()?, &o).map(Type::List),
             DyadImpl::AppliedGeneral(f) => f(a, b, &o),
@@ -187,25 +197,37 @@ impl Builtin {
 #[derive(Clone)]
 #[repr(C)]
 pub struct Derived {
+    /// Rank
     pub r: Rank,
+    /// Wrapped? (i.e., rank handled)
     pub w: bool,
+    /// Captures
+    pub c: Rc<[Type]>,
+    /// Function pointer
     pub f: Rc<dyn Fn(Type, Option<Type>, &Opts) -> Status<Type>>,
 }
 
 #[derive(Clone)]
 #[repr(C)]
 pub struct Operands {
-    pub l: Type,         // left
-    pub r: Option<Type>, // right
+    /// Left operand
+    pub l: Type,
+    /// Optional right operand
+    pub r: Option<Type>,
 }
 
 #[derive(Clone)]
 #[repr(C)]
 pub struct Callable {
+    /// Rank
     pub r: Rank,
+    /// Block's nodes
     pub f: Rc<[crate::parse::Node<'static>]>,
+    /// Reference to the block's initial scope
     pub s: Scope,
+    /// Arity (takes operands)
     pub a: u8,
+    /// Optional operands
     pub o: Option<Operands>,
 }
 
@@ -214,11 +236,11 @@ impl Derived {
     pub fn monadic_callr(&self, ar: &Arena, s: &Scope, r: Rank, a: Type) -> Status<Type> {
         match self.w {
             false => {
-                let o = Function::build_opts(r.m, r.d, ar, s);
+                let o = Function::build_opts(r.m, r.d, ar, s, &self.c);
                 (self.f)(a, None, &o)
             }
             true if r.m == self.r.m => {
-                let o = Function::build_opts(self.r.m, self.r.d, ar, s);
+                let o = Function::build_opts(self.r.m, self.r.d, ar, s, &self.c);
                 (self.f)(a, None, &o)
             }
             true => self.wrapped_monadic_call(ar, s, r, a),
@@ -227,7 +249,7 @@ impl Derived {
 
     #[inline(never)]
     pub fn wrapped_monadic_call(&self, ar: &Arena, s: &Scope, r: Rank, a: Type) -> Status<Type> {
-        let o = Function::build_opts(r.m, r.d, ar, s);
+        let o = Function::build_opts(r.m, r.d, ar, s, &self.c);
         if !a.is_list() {
             (self.f)(a, None, &o)
         } else {
@@ -242,11 +264,11 @@ impl Derived {
     pub fn dyadic_callr(&self, ar: &Arena, s: &Scope, r: Rank, a: Type, b: Type) -> Status<Type> {
         match self.w {
             false => {
-                let o = Function::build_opts(r.m, r.d, ar, s);
+                let o = Function::build_opts(r.m, r.d, ar, s, &self.c);
                 (self.f)(a, Some(b), &o)
             }
             true if r.d == self.r.d => {
-                let o = Function::build_opts(self.r.m, self.r.d, ar, s);
+                let o = Function::build_opts(self.r.m, self.r.d, ar, s, &self.c);
                 (self.f)(a, Some(b), &o)
             }
             true => self.wrapped_dyadic_call(ar, s, r, a, b),
@@ -257,7 +279,7 @@ impl Derived {
     pub fn wrapped_dyadic_call(
         &self, ar: &Arena, s: &Scope, r: Rank, a: Type, b: Type,
     ) -> Status<Type> {
-        let o = Function::build_opts(r.m, r.d, ar, s);
+        let o = Function::build_opts(r.m, r.d, ar, s, &self.c);
         if !a.is_list() || !b.is_list() {
             (self.f)(a, Some(b), &o)
         } else {
@@ -350,6 +372,7 @@ impl Function {
     pub fn scalar(l: Type) -> Self {
         Self::Derived(
             Rc::new(Derived {
+                c: Rc::new([l.clone()]),
                 f: Rc::new(move |_, _, _| Ok(l.clone())),
                 w: true,
                 r: Rank { m: 99, d: [99, 99] },
@@ -367,8 +390,8 @@ impl Function {
     }
 
     #[inline]
-    fn build_opts<'a>(rm: u8, rd: [u8; 2], a: &'a Arena, s: &'a Scope) -> Opts<'a> {
-        Opts { rm, rd, a, s }
+    fn build_opts<'a>(rm: u8, rd: [u8; 2], a: &'a Arena, s: &'a Scope, c: &'a [Type]) -> Opts<'a> {
+        Opts { rm, rd, a, s, c }
     }
 
     #[inline]
@@ -491,12 +514,17 @@ pub struct Opts<'a> {
     pub rd: [u8; 2],
     pub a: &'a Arena,
     pub s: &'a Scope,
+    pub c: &'a [Type],
 }
 
 #[macro_export]
 macro_rules! function {
     ($f:expr) => {
-        $crate::function!(@op; $f)
+        $crate::function!(@op; uses = [], $f)
+    };
+
+    (uses = [$($t:expr),*], $f:expr) => {
+        $crate::function!(@op; uses = [$($t),*], $f)
     };
 
     (@ft; $f:expr) => {
@@ -504,8 +532,9 @@ macro_rules! function {
     };
 
     // DEPRECATED
-    (@op; $f:expr) => {
+    (@op; uses = [$($t:expr),*], $f:expr) => {
         $crate::function::Function::Derived(::std::rc::Rc::new($crate::function::Derived {
+            c: ::std::rc::Rc::new([$($t),*]),
             f: ::std::rc::Rc::new($f),
             w: true,
             r: Default::default(),
@@ -530,6 +559,16 @@ macro_rules! function {
             rd: $rd,
         }))*/
         $crate::function::Function::Derived(::std::rc::Rc::new($crate::function::Derived {
+            c: ::std::rc::Rc::new([]),
+            f: ::std::rc::Rc::new($f),
+            w: false,
+            r: $crate::function::Rank { m: $rm, d: $rd },
+        }), $crate::function::Rank { m: $rm, d: $rd })
+    }};
+
+    (uses = [$($t:expr),*], $rm:expr, $rd:expr, $f:expr) => {{
+        $crate::function::Function::Derived(::std::rc::Rc::new($crate::function::Derived {
+            c: ::std::rc::Rc::new([$($t),*]),
             f: ::std::rc::Rc::new($f),
             w: false,
             r: $crate::function::Rank { m: $rm, d: $rd },

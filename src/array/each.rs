@@ -188,7 +188,9 @@ pub fn reduce(f: &Function, a: Type, o: &Opts) -> Status<Type> {
 }
 
 #[inline]
-pub(crate) fn reduce_op_bools(a: List, f: impl Fn(bool, bool) -> bool, c: impl Fn(bool) -> bool) -> List {
+pub(crate) fn reduce_op_bools(
+    a: List, f: impl Fn(bool, bool) -> bool, c: impl Fn(bool) -> bool,
+) -> List {
     let bools = unsafe { a.listb_unchecked() };
     let mut acc = bools[0];
 

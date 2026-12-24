@@ -37,6 +37,7 @@ pub(crate) fn import_monad(a: Type, o: &Opts) -> Status<Type> {
     p.parse()?;
     let mut executor = Exec::new(o.a.clone(), scope.clone());
     executor.silent = true;
+    executor.no_gc = true;
     executor.exec(p.borrow_nodes())?;
     Map::from_scope(scope).map(Type::Map)
 }
@@ -58,6 +59,7 @@ fn time(a: List, iterations: usize, o: &Opts) -> Status<List> {
     let mut p = crate::parse::Parser::new(o.a.clone(), o.s.clone(), &[]);
     let mut exec = crate::exec::Exec::new(o.a.clone(), o.s.clone());
     exec.silent = true;
+    exec.no_gc = true;
 
     for _ in 0..iterations {
         let t0 = Instant::now();

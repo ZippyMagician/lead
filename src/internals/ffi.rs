@@ -22,7 +22,7 @@ pub(crate) fn extern_dyad(_: List, _: List, _: &Opts) -> Status<List> {
 // signature to be valid.
 pub(crate) fn link_monad(a: Type, _: &Opts) -> Status<Type> {
     let sym = internal::link_symbol(a.as_list()?.as_str()?)?;
-    Ok(function!(move |a, b, o| {
+    Ok(function!(uses = [a.clone()], move |a, b, o| {
         internal::call_symbol(sym, None, o.a, a.to_list()?, b.map(|n| n.to_list()).transpose()?)
             .map(Type::from)
     })
@@ -40,15 +40,20 @@ pub(crate) fn foreign_monad(_: Type, _: &Opts) -> Status<Type> {
 
 pub(crate) fn foreign_dyad(a: Type, b: Type, o: &Opts) -> Status<Type> {
     let name = b.as_list()?.as_str()?;
-    let args = match a.to_list()? {
-        s @ List::String(_) => vec![scalar::boxed(o.a, s)?],
-        List::Boxes(b) => b.list().to_vec(),
+    let (args, store) = match a.to_list()? {
+        s @ List::String(_) => {
+            let v = vec![scalar::boxed(o.a, s)?];
+            let store =
+                unsafe { crate::types::list::Array::alloc_iter(&[v.len()], v.iter().copied()) };
+            (v, store.unwrap().into())
+        }
+        List::Boxes(b) => (b.list().to_vec(), Type::List(List::Boxes(b))),
         _ => return err!(Domain, "'[]foreign' left arg. must be [`C] or [`X]."),
     };
 
     let args = ExternTypes::from_strings(args)?;
     let sym = internal::link_symbol(&name)?;
-    Ok(function!(move |a, b, o| {
+    Ok(function!(uses = [store], move |a, b, o| {
         if b.is_some() {
             std::hint::cold_path();
             return err!(Argument, "Foreign functions only take 1 arg.");
