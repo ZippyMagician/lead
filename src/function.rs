@@ -372,8 +372,8 @@ impl Function {
     pub fn scalar(l: Type) -> Self {
         Self::Derived(
             Rc::new(Derived {
-                c: Rc::new([l.clone()]),
-                f: Rc::new(move |_, _, _| Ok(l.clone())),
+                c: Rc::new([l]),
+                f: Rc::new(|_, _, o| unsafe { Ok(o.c.get_unchecked(0).clone()) }),
                 w: true,
                 r: Rank { m: 99, d: [99, 99] },
             }),

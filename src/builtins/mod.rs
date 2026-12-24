@@ -114,14 +114,12 @@ macro_rules! define_op {
             pub fn get_name(&self) -> &[u8] {
                 match &self {
                     $(Self::$rep => $tok),*,
-                    _ => unreachable!()
                 }
             }
 
             pub fn is_monadic(&self) -> bool {
                 match &self {
                     $(Self::$rep => $flag),*,
-                    _ => unreachable!()
                 }
             }
 

@@ -22,7 +22,7 @@ pub(crate) fn extern_dyad(_: List, _: List, _: &Opts) -> Status<List> {
 // signature to be valid.
 pub(crate) fn link_monad(a: Type, _: &Opts) -> Status<Type> {
     let sym = internal::link_symbol(a.as_list()?.as_str()?)?;
-    Ok(function!(uses = [a.clone()], move |a, b, o| {
+    Ok(function!(move |a, b, o| {
         internal::call_symbol(sym, None, o.a, a.to_list()?, b.map(|n| n.to_list()).transpose()?)
             .map(Type::from)
     })

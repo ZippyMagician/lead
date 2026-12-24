@@ -16,11 +16,9 @@ use crate::utils::{Arena, is_instant};
 
 use smallvec::smallvec;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Operator {
-    #[default]
-    Null,
     /// `&`
     AtopBind,
     /// `&:`
@@ -54,7 +52,7 @@ pub(crate) fn atop_bind(l: Type, r: Type, _: &Arena, _: &Scope) -> Status<Functi
 
     if l.is_instant() {
         let r = unsafe { r.to_function_unchecked() };
-        Ok(function!(uses = [l, r.into()], move |a, b, o| unsafe {
+        Ok(function!(uses = [l, r.into()], |a, b, o| unsafe {
             crate::check!(o.c.len() == 2);
             let r = o.c[1].as_function_unchecked();
             r.dyadic_call(o.a, o.s, o.c[0].clone(), b.unwrap_or(a))
@@ -97,7 +95,7 @@ pub(crate) fn hook_default(l: Type, r: Type, _: &Arena, _: &Scope) -> Status<Fun
         }))
     } else if r.is_instant() {
         let l = unsafe { l.to_function_unchecked() };
-        Ok(function!(uses = [l.into(), r], move |a, b, o| unsafe {
+        Ok(function!(uses = [l.into(), r], |a, b, o| unsafe {
             crate::check!(o.c.len() == 2);
             let l = o.c[0].as_function_unchecked();
             l.dyadic_call(o.a, o.s, a, b.unwrap_or_else(|| o.c[1].clone()))
@@ -174,7 +172,7 @@ pub fn otherwise(l: Type, b: Type, _: &Arena, _: &Scope) -> Status<Function> {
     let f = l.to_function()?;
 
     if b.is_instant() {
-        Ok(function!(uses = [f.into(), b], 99, [99, 99], move |a, bb, o| unsafe {
+        Ok(function!(uses = [f.into(), b], 99, [99, 99], |a, bb, o| unsafe {
             crate::check!(o.c.len() == 2);
             let f = o.c[0].as_function_unchecked();
             if let Some(bb) = bb {

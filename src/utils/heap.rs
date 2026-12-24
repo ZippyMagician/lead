@@ -35,7 +35,6 @@ impl Heap {
         let mut free = self.free.borrow_mut();
         let mut live = self.live.borrow_mut();
         let p = if let Some(p) = free.pop() {
-            println!("--- USING ---\n{X:?}\n-------------", X = unsafe { &*p });
             unsafe {
                 *p = t;
             }
@@ -73,9 +72,8 @@ impl Heap {
                 keep.push(p);
             } else {
                 unsafe {
-                    println!("--- FREE ---\n{X:?}\n------------", X = &*p);
                     *p = Default::default();
-                } // cheapest type
+                }
                 free.push(p);
             }
         }
