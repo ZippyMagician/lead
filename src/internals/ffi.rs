@@ -1,5 +1,3 @@
-use std::path::{Path, absolute};
-
 use crate::ffi::*;
 use crate::function::{Opts, function};
 use crate::types::Type;
@@ -11,8 +9,7 @@ use utils::error::{Status, err};
 
 // Extern declaration of shared object library
 pub(crate) fn extern_monad(a: List, _: &Opts) -> Status<List> {
-    let path = absolute(Path::new(a.as_str()?)).unwrap();
-    internal::load_library(&path)?;
+    internal::load_library(a.as_str()?)?;
     Ok(List::empty())
 }
 

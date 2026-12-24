@@ -1,11 +1,11 @@
 extern crate libloading;
 
 use std::ffi::*;
-use std::path::Path;
+use std::path::{Path, absolute};
 use std::sync::RwLock;
 
 use super::*;
-use crate::types::{Type as LeadType};
+use crate::types::Type as LeadType;
 use crate::types::list::List;
 use crate::utils::Arena;
 use crate::utils::error::{Error, Status, err};
@@ -16,13 +16,21 @@ use libloading::Library;
 
 pub(crate) static CTX_LIBS: RwLock<Vec<Library>> = const { RwLock::new(Vec::new()) };
 
-pub(crate) fn load_library(lib: &Path) -> Status {
+pub(crate) fn load_library(lib: &str) -> Status {
     let mut lock = CTX_LIBS
         .write()
         .ok()
         .ok_or_else(|| err!(Internal, "Failed to acquire shared libraries"; ?))?;
     unsafe {
-        lock.push(Library::new(lib.to_str().unwrap().trim())?);
+        match Library::new(lib) {
+            Ok(lib) => lock.push(lib),
+            Err(_) => {
+                let path = Path::new(lib);
+                // dlopen follows symlinks already, so no need to `Path::canonicalize`. Anyways,
+                // apparently the windows version has issues with some programs.
+                lock.push(Library::new(absolute(path)?)?);
+            }
+        }
     }
     drop(lock);
     Ok(())
