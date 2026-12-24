@@ -25,12 +25,24 @@ path = "src/main.rs"
 
 [dependencies]
 lead-core.workspace = true
-# mimalloc v3 is __MUCH__ slower than v2 currently.. not sure why
+# NOTE:
+# mimalloc 3 is __MUCH__ slower than 0.1.52 currently.. not sure why
 # it seems to only apply for larger applications (mainly), and be slightly
 # slower for tiny allocations. However, this leads to pretty significant
 # slowdowns in things such as `~e7` and the repeated execution of blocks
 # i.e., `{{ .. }} ":`.
-mimalloc = { version = "0.1.52", features = ["override"] }
+#
+# Update: 3.7.3 implements `GlobalAlloc` differently, it seems to be an
+# issue with the branches the newer impl introduces compared to older. Code
+# lends itself to many small iterations, which seems to be favored by
+# the compiler as a cold path, which causes slowdown on the above block
+# example (when the code inside it contains some lists). Additionally,
+# large allocations are slower without providing -1 purge delay,
+# which indicates some other changes through the versioning. The latter can
+# be changed with global config settings, and the former can be manually overriden
+# with a custom impl if neccessary.
+# mimalloc = { version = "0.1.52", features = ["override"] }
+libmimalloc-sys = { version = "3.7.3", features = ["override"] }
 rustyline = { version = "19.0.0", optional = true }
 
 [features]

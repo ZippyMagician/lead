@@ -1,10 +1,12 @@
 #![allow(unused_doc_comments)]
 
-#[global_allocator]
-static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
-
+mod alloc;
 #[cfg(feature = "readline")]
 mod hl;
+
+#[global_allocator]
+static GLOBAL: alloc::MiMalloc = alloc::MiMalloc;
+// static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -142,6 +144,8 @@ type Res = io::Result<()>;
 type Res = rustyline::Result<()>;
 
 fn main() -> Res {
+    alloc::init();
+
     let arena = Rc::new(RefCell::new(Heap::new()));
     let scope = new_scope();
 
