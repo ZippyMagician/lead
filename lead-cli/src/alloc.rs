@@ -46,6 +46,11 @@ pub struct MiMalloc;
 // uses branches to call both dependent on data, I manually implement the version provided by
 // <https://github.com/purpleprotocol/mimalloc_rust>, which has been replaced with microsoft's
 // official implementation now. See [../Cargo.toml] for more info.
+//
+// EDIT: Looking at <https://github.com/purpleprotocol/mimalloc_rust/issues/177>, it seems it may be
+// because the `libmimalloc_sys::mi_wmalloc_small` calls don't really get inlined due to how the
+// interpreter can't really know any sizes beforehand, leading to the majority of allocations having
+// the conditional check each time, which really impacts performance.
 unsafe impl GlobalAlloc for MiMalloc {
     #[inline]
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {

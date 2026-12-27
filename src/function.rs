@@ -50,7 +50,7 @@ impl WrappedDef {
     pub fn is_foldable(&self) -> bool {
         match self {
             Self::Symbol(s) => s.is_foldable(),
-            _ => false,
+            Self::Interpreter(s) => matches!(s.get_name(), b"[]import"),
         }
     }
 }

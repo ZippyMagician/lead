@@ -98,11 +98,11 @@ enum OpKey<'a> {
 }
 
 fn acc_key(head: &AccessorHead, body: &[&str]) -> &'static str {
-    use std::fmt::Write;
-    let mut s = String::new();
-    let _ = write!(s, "{head}");
+    let mut s = head.to_string();
     for b in body {
-        let _ = write!(s, ".{b}");
+        s.reserve(1 + b.len());
+        s.push('.');
+        s.push_str(b);
     }
     mstat(&s)
 }
@@ -163,7 +163,7 @@ impl<'a> Parser<'a> {
             }
         }
         self.nodes.push(Node::Line);
-        self.second_pass()?;
+        Self::second_pass(&mut self.buf2, &mut self.nodes, &self.arena, &self.scope)?;
         Ok(())
     }
 
@@ -388,6 +388,11 @@ impl<'a> Parser<'a> {
             Node::LiteralInternal(l) => match self.op_arity_internal(l) {
                 Some(1) => self.monadic_op(OpHead::Assigned(Assignment::Internal(l))),
                 Some(2) => self.dyadic_op(OpHead::Assigned(Assignment::Internal(l))),
+                _ if let Ok(Type::Function(f @ Function::Builtin(_))) =
+                    self.scope.borrow().internals.borrow().get(l).cloned() =>
+                {
+                    Ok(Node::Function(f))
+                }
                 _ => Ok(Node::LiteralInternal(l)),
             },
             Node::Accessor(head, body) => match self.op_arity_accessor(&head, &body) {
@@ -600,10 +605,51 @@ impl<'a> Parser<'a> {
         }
     }
 
+    #[inline]
+    fn check_arity_inner(&mut self, acc: &String, (key, value): (&&str, &Type)) {
+        if let Type::Function(f) = value {
+            match f.op_arity() {
+                Some(a) if !OPS_DEFINED.get() => {
+                    std::hint::cold_path();
+                    OPS_DEFINED.set(true);
+                    let mut name = acc.clone();
+                    name.push('.');
+                    name.push_str(key);
+                    self.ops_store.insert(OpKey::Acc(mstat(name.as_str())), a);
+                }
+                Some(a) => {
+                    let mut name = acc.clone();
+                    name.push('.');
+                    name.push_str(key);
+                    self.ops_store.insert(OpKey::Acc(mstat(name.as_str())), a);
+                }
+                None => {}
+            }
+        } else if let Type::Map(m) = value {
+            let mut s = acc.clone();
+            s.push('.');
+            s.push_str(key);
+            self.recurse_check_arity(s, m);
+        }
+    }
+
+    fn recurse_check_arity(&mut self, acc: String, map: &crate::types::map::Map) {
+        for pair in &map.internal {
+            self.check_arity_inner(&acc, pair)
+        }
+    }
+
     fn consume_assign(&mut self, head: &'a str, is_internal: bool) -> Status<Node<'a>> {
         let mut body = self.consume_upto_tag(TokenTag::Newline)?;
 
-        if !is_internal && let Some(a) = self.block_op_arity(&body) {
+        if !is_internal && let [Node::Type(Type::Map(m))] = body.as_slice() {
+            // Account for things like:
+            // ```
+            // Ops: []import 'ops'
+            // Ops._while_ -- Missing operands
+            // ```
+            self.recurse_check_arity(head.to_string(), m);
+        } else if !is_internal && let Some(a) = self.block_op_arity(&body) {
             // OPS_DEFINED.with(|d| d.write(true));
             self.ops_store.insert(OpKey::Lit(head), a);
             match body.pop().unwrap() {
@@ -638,7 +684,16 @@ impl<'a> Parser<'a> {
                     }
                     node => body.push(node),
                 }
+            } else if let [Node::Type(Type::Map(m))] = body.as_slice() {
+                // Same as above and below
+                self.recurse_check_arity(head.to_string(), m);
             } else if OPS_DEFINED.get() {
+                // FIXME: Pretty sure the below is true and needs fixing
+                // ```
+                // Ops: []import 'ops'
+                // Ops: [:] { }
+                // -- Ops._while_ is still in `ops_store`
+                // ```
                 self.ops_store.insert(
                     match &head {
                         Assignment::Literal(l) => OpKey::Lit(l),
@@ -648,6 +703,32 @@ impl<'a> Parser<'a> {
                     },
                     0,
                 );
+            }
+        } else if let Assignment::Destruct(vals) = &head
+            && let [Node::Type(Type::Map(m))] = body.as_slice()
+        {
+            // Account for things like:
+            // ```
+            // [first:second]: [:] { first: Ops._while_; second: 10 }
+            // first -- Missing operands
+            // ```
+            for key in vals {
+                let value = m.get(key);
+                if let Ok(Type::Function(f)) = value {
+                    match f.op_arity() {
+                        Some(a) if !OPS_DEFINED.get() => {
+                            std::hint::cold_path();
+                            OPS_DEFINED.set(true);
+                            self.ops_store.insert(OpKey::Lit(key), a);
+                        }
+                        Some(a) => {
+                            self.ops_store.insert(OpKey::Lit(key), a);
+                        }
+                        None => {}
+                    }
+                } else if let Ok(Type::Map(m)) = value {
+                    self.recurse_check_arity(key.to_string(), m);
+                }
             }
         }
         Ok(Node::Assign { head, body })
@@ -760,13 +841,15 @@ impl<'a> Parser<'a> {
                     }
                 }
                 self.tokens.next_if(|(_, c)| *c == ";");
-                self.second_pass()?;
+                Self::second_pass(&mut self.buf2, &mut self.nodes, &self.arena, &self.scope)?;
                 std::mem::swap(&mut nodes, &mut self.nodes);
                 if nodes.len() == 1 {
                     body.push((*name, nodes.remove(0)));
                 } else {
                     body.push((*name, Node::Group(nodes)));
                 }
+            } else if matches!(tok.0, TokenTag::Newline | TokenTag::Tab) {
+                // skip
             } else {
                 return err!(Syntax, "Unexpected token in map");
             }
@@ -802,7 +885,7 @@ impl<'a> Parser<'a> {
             }
         }
         self.upto_store.pop();
-        self.second_pass()?;
+        Self::second_pass(&mut self.buf2, &mut self.nodes, &self.arena, &self.scope)?;
         std::mem::swap(&mut nodes, &mut self.nodes);
         Ok(nodes)
     }
@@ -826,27 +909,28 @@ impl<'a> Parser<'a> {
                 break;
             }
         }
-        self.second_pass()?;
+        Self::second_pass(&mut self.buf2, &mut self.nodes, &self.arena, &self.scope)?;
         std::mem::swap(&mut nodes, &mut self.nodes);
         Ok(nodes)
     }
 
     #[inline(never)]
-    fn second_pass(&mut self) -> Status {
-        if !Self::should_pass(&self.nodes) {
+    fn second_pass<'b: 'a>(
+        out: &mut Vec<Node<'b>>, nodes: &mut Vec<Node<'b>>, arena: &Arena, scope: &Scope,
+    ) -> Status {
+        if !Self::should_pass(nodes) {
             return Ok(());
         }
 
-        let out = &mut self.buf2;
         out.clear();
-        std::mem::swap(&mut self.nodes, out);
+        std::mem::swap(nodes, out);
         // "Second" second pass to evaluate instant expressions.
         while !out.is_empty() {
             let node = out.pop().unwrap();
-            let right = if !Self::is_fn(self.nodes.last()) && Self::is_const(&node) {
+            let right = if !Self::is_fn(nodes.last()) && Self::is_const(&node) {
                 Self::unwrap(node)
             } else {
-                self.nodes.push(node);
+                nodes.push(node);
                 continue;
             };
 
@@ -855,38 +939,38 @@ impl<'a> Parser<'a> {
                     builtin
                 }
                 Some(node) => {
-                    self.nodes.push(Node::Type(right));
+                    nodes.push(Node::Type(right));
                     out.push(node);
                     continue;
                 }
                 None => {
-                    self.nodes.push(Node::Type(right));
+                    nodes.push(Node::Type(right));
                     break;
                 }
             };
             let left = match out.pop() {
                 Some(node) if Self::is_const(&node) => Self::unwrap(node),
                 Some(node) if !Self::is_fn(Some(&node)) => {
-                    self.nodes.push(Node::Type(right));
-                    self.nodes.push(Node::Function(Function::Builtin(b)));
-                    self.nodes.push(node);
+                    nodes.push(Node::Type(right));
+                    nodes.push(Node::Function(Function::Builtin(b)));
+                    nodes.push(node);
                     continue;
                 }
                 Some(node) => {
                     out.push(node);
-                    out.push(Node::Type(b.monadic_call(&self.arena, &self.scope, right)?));
+                    out.push(Node::Type(b.monadic_call(&arena, &scope, right)?));
                     continue;
                 }
                 None => {
-                    self.nodes.push(Node::Type(b.monadic_call(&self.arena, &self.scope, right)?));
+                    nodes.push(Node::Type(b.monadic_call(&arena, &scope, right)?));
                     break;
                 }
             };
 
-            out.push(Node::Type(b.dyadic_call(&self.arena, &self.scope, left, right)?));
+            out.push(Node::Type(b.dyadic_call(&arena, &scope, left, right)?));
         }
 
-        self.nodes.reverse();
+        nodes.reverse();
         Ok(())
     }
 

@@ -20,6 +20,7 @@ use smallvec::SmallVec;
 #[allow(non_camel_case_types)]
 #[allow(dead_code)]
 #[repr(u8)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) enum ExternTypes {
     C_INT8,
     C_INT16,
@@ -208,7 +209,9 @@ impl ExternTypes {
     /// Takes Boxed list
     pub(crate) fn parse_types(types: &[ExternTypes], boxes: &[Boxed]) -> Status<Vec<OwnedArg>> {
         if boxes.len() != types.len() {
-            return err!(Domain, "expected external types and provided boxed types do not match.");
+            std::hint::cold_path();
+            let fmt = format!("expected external types ({types:?}) do not match arguments: {boxes:?}.");
+            return err!(Domain, fmt);
         }
 
         types
