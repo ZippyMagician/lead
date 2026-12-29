@@ -5,7 +5,7 @@ use std::rc::Rc;
 use crate::function::Function;
 use crate::internals::Internals;
 use crate::types::Type;
-use crate::types::list::{List, lstr};
+use crate::types::list::List;
 use crate::utils;
 
 use utils::error::{Status, err};
@@ -183,6 +183,7 @@ impl ScopeInternal {
     #[inline]
     #[cfg(not(feature = "wasm"))]
     pub fn pass_stdin(&self, val: &str) {
+        use crate::types::list::lstr;
         self.write_internal("I", lstr!(val)).unwrap();
     }
 }

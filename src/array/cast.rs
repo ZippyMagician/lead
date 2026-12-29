@@ -4,6 +4,7 @@ use crate::types::list::{Array, List, Scalars};
 use crate::types::scalar::{self, Boxed, Scalar};
 use crate::utils::Arena;
 use crate::utils::error::{Status, err};
+#[cfg(target_pointer_width = "64")]
 use crate::utils::symbols::for_0;
 
 use ordered_float::OrderedFloat;

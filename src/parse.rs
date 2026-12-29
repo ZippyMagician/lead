@@ -1,4 +1,4 @@
-use std::fmt::{self, Debug, Display};
+use std::fmt::{self, Debug};
 use std::iter::Peekable;
 use std::slice::Iter;
 
@@ -1087,7 +1087,7 @@ impl<'a> Debug for Node<'a> {
 }
 
 #[cfg(feature = "fmt-functions")]
-impl<'a> Display for Node<'a> {
+impl<'a> fmt::Display for Node<'a> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Node::Type(t) if t.is_list() && t.as_list().unwrap().get_type() == b'X' => unsafe {

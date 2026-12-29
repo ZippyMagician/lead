@@ -426,3 +426,4 @@ Currently has:
 | `[]Proc.OS`  | Current operating system |
 | `[]Proc.VERSION` | Release version or current build hash (if built from source) |
 | `[]Proc.NAME` | File name. `cli` if command line, `stdin` if passed to `[]I` via stdin and executed with `-e` |
+| `[]Proc.exec`| Runs a command, throws an error if an error code is returned. If `stderr` exists, a boxed list \[`stdout`, `stderr`\] is returned |

@@ -92,3 +92,51 @@ pub(crate) fn time_dyad(a: List, b: List, o: &Opts) -> Status<List> {
         _ => err!(Value, "'[]time' iteration count must be positive."),
     }
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn proc_exec(a: Type, o: &Opts) -> Status<Type> {
+    use crate::types::list::{Array, lstr};
+    use crate::types::scalar::{self, Scalar};
+    use std::process::Command;
+
+    let out;
+    if let Type::List(List::Boxes(cmds)) = a {
+        let cmds = cmds
+            .list()
+            .iter()
+            .map(|n| n.unbox().as_list()?.as_str())
+            .collect::<Status<Vec<&str>>>()?;
+        let (cmd, args) = cmds
+            .split_first()
+            .ok_or_else(|| err!(Argument, "Expected list of at least 2 strings"; ?))?;
+        out = Command::new(cmd).args(args).output()?
+    } else {
+        let cmd = a.as_list()?.as_str()?;
+        out = Command::new(cmd).output()?;
+    };
+
+    if let Some(code) = out.status.code() && code != 0 {
+        return err!(Internal, format!("'[]Proc.exec' exited with code: {code}."));
+    }
+
+    let stdout = unsafe { str::from_utf8_unchecked(out.stdout.as_slice()) };
+    let stderr = (!out.stderr.is_empty())
+        .then(|| unsafe { str::from_utf8_unchecked(out.stderr.as_slice()) });
+    match stderr {
+        Some(err) => unsafe {
+            Array::alloc_iter(
+                &[2],
+                [scalar::boxed_t(o.a, lstr!(stdout))?, scalar::boxed_t(o.a, lstr!(err))?]
+                    .into_iter(),
+            )
+            .map(Type::List)
+        },
+        None => Ok(lstr!(stdout)),
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn proc_exec_dyad(_: Type, _: Type, _: &Opts) -> Status<Type> {
+    err!(Argument, "'[]Proc.exec' expects only 1 argument.")
+}
+

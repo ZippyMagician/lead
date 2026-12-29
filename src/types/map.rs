@@ -15,11 +15,13 @@ use typed_arena::Arena;
 
 #[macro_export]
 macro_rules! map {
-    ($($key:expr => $value:expr);* $(;)?) => {{
+    ($($(#[$($t:tt)*])? $key:literal => $value:expr);* $(;)?) => {{
         let mut map = $crate::types::map::Map::new();
         map.internal.reserve($crate::utils::_len!($($value),*));
         $(
-            map.insert_static($key, $value);
+            $(#[$($t)*])? {
+                map.insert_static($key, $value);
+            }
         )*
         map
     }};

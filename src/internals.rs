@@ -64,10 +64,17 @@ impl Internals {
         map.insert(
             "Proc",
             Type::Map(map! {
+                // program architecture
                 "ARCH" => lstr!(std::env::consts::ARCH);
+                // operating system
                 "OS" => lstr!(std::env::consts::OS);
+                // lead-core version
                 "VERSION" => lstr!(crate::build::GIT_HASH.unwrap_or(crate::build::VERSION));
+                // current process name
                 "NAME" => lstr!("cli");
+                // exec command
+                #[cfg(not(target_arch = "wasm32"))]
+                "exec" => function!(@ft; FTable::ProcExec).into();
             }),
         );
 
@@ -178,6 +185,7 @@ impl Internals {
         } else if name.as_bytes() == b"STDOUT" {
             let mut stdout = io::stdout();
             write!(stdout, "{v}")?;
+            let _ = stdout.flush();
             return Ok(());
         } else if name.as_bytes() == b"RANGEI" {
             let v = v.as_list()?.is_truthy();
@@ -210,6 +218,9 @@ impl Internals {
 pub enum FTable {
     Time = 0,
     Import,
+    
+    #[cfg(not(target_arch = "wasm32"))]
+    ProcExec,
 
     #[cfg(feature = "file")]
     FsOpen,
@@ -240,20 +251,20 @@ impl Into<WrappedDef> for FTable {
 }
 
 macro_rules! impl_ftable {
-    ($($(#[cfg(feature = $feature:literal)])? $key:ident => ($name:expr, $monad:expr, $dyad:expr, $tag:ident));* $(;)?) => {
+    ($($(#[$($t:tt)*])? $key:ident => ($name:expr, $monad:expr, $dyad:expr, $tag:ident));* $(;)?) => {
         impl FunctionDef for FTable {
             #[inline(always)]
             fn def(self) -> &'static Def {
                 use $crate::function::*;
                 const N: usize = const {
                     let mut s = 0;
-                    $($(#[cfg(feature = $feature)])? { s += 1; })*
+                    $($(#[$($t)*])? { s += 1; })*
                     s
                 };
                 static DEFS: [$crate::function::Def; N] = const {
                     use std::mem::MaybeUninit;
                     let mut slots: [MaybeUninit<Def>; N] = [const { MaybeUninit::uninit() }; N];
-                    $($(#[cfg(feature = $feature)])? {
+                    $($(#[$($t)*])? {
                         let i = FTable::$key as usize;
                         slots[i] = const {
                             MaybeUninit::new(Def {
@@ -270,7 +281,7 @@ macro_rules! impl_ftable {
             #[inline]
             fn get_name(&self) -> &'static [u8] {
                 match self {
-                    $($(#[cfg(feature = $feature)])? Self::$key => $name),*,
+                    $($(#[$($t)*])? Self::$key => $name),*,
                 }
             }
         }
@@ -280,6 +291,9 @@ macro_rules! impl_ftable {
 impl_ftable! {
     Time => (b"[]time", util::time_monad, util::time_dyad, Nil);
     Import => (b"[]import", util::import_monad, util::import_dyad, General);
+
+    #[cfg(not(target_arch = "wasm32"))]
+    ProcExec => (b"[]Proc.exec", util::proc_exec, util::proc_exec_dyad, General);
 
     #[cfg(feature = "file")]
     FsOpen => (b"[]Fs.open", fs::open_monad, fs::open_dyad, Nil);
