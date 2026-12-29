@@ -18,7 +18,7 @@ use utils::error::{Status, err};
 pub(crate) fn import_monad(a: Type, o: &Opts) -> Status<Type> {
     let name = a.as_list()?.as_str()?;
     let contents = 'c: {
-        for (file, contents) in crate::IMPORTS {
+        for (file, contents) in crate::build::IMPORTS {
             if file == name {
                 break 'c Cow::Borrowed(contents);
             }

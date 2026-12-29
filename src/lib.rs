@@ -15,8 +15,15 @@ pub mod types;
 #[cfg(feature = "ffi")]
 pub mod ffi;
 
-// Version
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub mod build {
+    /// Version
+    #[cfg(not(feature = "wasm"))]
+    pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-// Standard library
-include!(concat!(env!("OUT_DIR"), "/std_imports.rs"));
+    /// Hash
+    #[cfg(not(feature = "wasm"))]
+    pub const GIT_HASH: Option<&'static str> = option_env!("LEAD_BUILD_HASH");
+
+    // Standard library
+    include!(concat!(env!("OUT_DIR"), "/std_imports.rs"));
+}

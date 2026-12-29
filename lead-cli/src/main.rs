@@ -320,7 +320,13 @@ macro_rules! concat_str {
     }};
 }
 
-const HEADER: &str = concat_str!("lead (", lead_core::VERSION, ")");
+// a hack, but whatever
+const HASH: (&str, &str, &str) = match lead_core::build::GIT_HASH {
+    Some(hash) => (" (rev ", hash, ")"),
+    None => ("", "", ""),
+};
+
+const HEADER: &str = concat_str!("lead ", lead_core::build::VERSION, HASH.0, HASH.1, HASH.2,);
 const HELP: &str = r#"Usage:
     lead <file> [flags] - Runs file
     lead [flags]        - Runs CLI
