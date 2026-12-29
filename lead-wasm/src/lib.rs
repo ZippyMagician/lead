@@ -62,7 +62,7 @@ pub fn exec_lead_cli(input: &str) -> String {
     let mut exec = exec::Exec::new(a.clone(), s.clone());
     exec.silent = true;
 
-    let res = exec.exec_wasm(parser.borrow_nodes()).map_or_else(|e| e.to_string(), |v| v);
+    let res = exec.exec_wasm_cli(parser.borrow_nodes()).map_or_else(|e| e.to_string(), |v| v);
     res
 }
 

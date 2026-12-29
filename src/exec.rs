@@ -83,7 +83,7 @@ impl Exec {
         let mut s = String::new();
         self.exec_line(line)?;
         if let Some(v) = self.right.take() {
-            s.push_str(&format!("{}", utils::maybe_utf8(v)?));
+            s.push_str(&utils::maybe_utf8(v)?);
         }
 
         self.run_gc();
@@ -92,17 +92,14 @@ impl Exec {
 
     #[cfg(feature = "wasm")]
     pub fn exec_wasm<'a>(&mut self, node_lines: &[Node<'a>]) -> Status<String> {
-        use std::fmt::Write;
-
         let mut s = String::new();
         for line in node_lines.split(|n| matches!(n, Node::Line)) {
             self.exec_line(line)?;
-            if !self.block
-                && !self.silent
-                && let Some(v) = self.right.take()
+            if let Some(v) = self.right.take()
                 && !v.is_empty_strict()
             {
-                let _ = write!(&mut s, "{}", utils::maybe_utf8(v)?);
+                s.push_str(&utils::maybe_utf8(v)?);
+                s.push('\n');
             }
         }
 
