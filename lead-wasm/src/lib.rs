@@ -3,7 +3,13 @@ use std::rc::Rc;
 
 use wasm_bindgen::prelude::*;
 
-use lead_core::*;
+use lead_core::{
+    exec::Exec,
+    lex::Lexer,
+    parse::Parser,
+    scope::{ScopeInternal, new_scope},
+    utils::heap::Heap,
+};
 
 #[wasm_bindgen]
 extern "C" {
@@ -12,8 +18,8 @@ extern "C" {
 }
 
 thread_local! {
-    static SCOPE: Rc<RefCell<scope::ScopeInternal>> = scope::new_scope();
-    static ARENA: Rc<RefCell<utils::heap::Heap>> = Rc::new(RefCell::new(utils::heap::Heap::new()));
+    static SCOPE: Rc<RefCell<ScopeInternal>> = new_scope();
+    static ARENA: Rc<RefCell<Heap>> = Rc::new(RefCell::new(Heap::new()));
 }
 
 #[cfg(feature = "wasm-debug")]
@@ -27,17 +33,17 @@ pub fn exec_lead(input: &str) -> String {
     let a = ARENA.with(|a| a.clone());
     let s = SCOPE.with(|s| s.clone());
 
-    let mut lexer = lex::Lexer::new(input);
+    let mut lexer = Lexer::new(input);
     if let Err(e) = lexer.tokenize() {
         return e.to_string();
     }
 
-    let mut parser = parse::Parser::new(a.clone(), s.clone(), lexer.tokens());
+    let mut parser = Parser::new(a.clone(), s.clone(), lexer.tokens());
     if let Err(e) = parser.parse() {
         return e.to_string();
     }
 
-    let mut exec = exec::Exec::new(a.clone(), s.clone());
+    let mut exec = Exec::new(a.clone(), s.clone());
     exec.silent = true;
 
     let res = exec.exec_wasm(parser.borrow_nodes()).map_or_else(|e| e.to_string(), |v| v);
@@ -49,17 +55,17 @@ pub fn exec_lead_cli(input: &str) -> String {
     let a = ARENA.with(|a| a.clone());
     let s = SCOPE.with(|s| s.clone());
 
-    let mut lexer = lex::Lexer::new(input);
+    let mut lexer = Lexer::new(input);
     if let Err(e) = lexer.tokenize() {
         return e.to_string();
     }
 
-    let mut parser = parse::Parser::new(a.clone(), s.clone(), lexer.tokens());
+    let mut parser = Parser::new(a.clone(), s.clone(), lexer.tokens());
     if let Err(e) = parser.parse() {
         return e.to_string();
     }
 
-    let mut exec = exec::Exec::new(a.clone(), s.clone());
+    let mut exec = Exec::new(a.clone(), s.clone());
     exec.silent = true;
 
     let res = exec.exec_wasm_cli(parser.borrow_nodes()).map_or_else(|e| e.to_string(), |v| v);
