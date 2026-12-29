@@ -1,7 +1,7 @@
 use std::fmt::{self, Display};
 
 use super::Type;
-use super::list::{Array, List};
+use super::list::{Array, List, lstr};
 use super::scalar::{self, Boxed};
 use crate::function::Function;
 use crate::scope::{Scope, mstat};
@@ -119,10 +119,7 @@ impl Map {
             Array::<Boxed>::try_alloc_iter(
                 &[2, self.internal.len()],
                 self.internal.iter().flat_map(|(k, v)| {
-                    [
-                        scalar::boxed_custom(&mut arena, List::string(k).into()),
-                        Ok(Boxed(v as *const Type as _)),
-                    ]
+                    [scalar::boxed_custom(&mut arena, lstr!(k)), Ok(Boxed(v as *const Type as _))]
                 }),
             )
             .unwrap()
@@ -139,7 +136,7 @@ impl Map {
         unsafe {
             Array::<Boxed>::try_alloc_iter(
                 &[self.internal.len()],
-                self.internal.keys().map(|v| scalar::boxed(a, List::string(v))),
+                self.internal.keys().map(|v| scalar::boxed_t(a, lstr!(v))),
             )
             .map(List::Boxes)
         }
@@ -169,7 +166,7 @@ impl Map {
             Array::<Boxed>::try_alloc_iter(
                 &[2, self.internal.len()],
                 self.internal.iter().flat_map(|(k, v)| {
-                    [scalar::boxed(a, List::string(k)), Ok(Boxed(v as *const Type as _))]
+                    [scalar::boxed_t(a, lstr!(k)), Ok(Boxed(v as *const Type as _))]
                 }),
             )
             .map(List::Boxes)

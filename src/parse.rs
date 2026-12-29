@@ -8,7 +8,7 @@ use crate::function::{Callable, Function};
 use crate::lex::{Token, TokenTag};
 use crate::scope::{OPS_DEFINED, Scope, ScopeInternal, mstat};
 use crate::types::Type;
-use crate::types::list::{Array, List};
+use crate::types::list::{Array, List, lstr};
 use crate::types::scalar::{self, Boxed, Scalar};
 use crate::utils::error::{Status, err};
 use crate::utils::number::*;
@@ -588,7 +588,7 @@ impl<'a> Parser<'a> {
             let x = unsafe { *self.buf.get_unchecked(0) };
             self.buf.clear();
             let escaped = escape_str(x);
-            Ok(Node::Type(List::string(&escaped).into()))
+            Ok(Node::Type(lstr!(escaped)))
         } else {
             Ok(Node::Type(
                 Array::<Boxed>::from_vec(
@@ -596,7 +596,7 @@ impl<'a> Parser<'a> {
                         .drain(..)
                         .map(|s| {
                             let escaped = escape_str(s);
-                            scalar::boxed(&self.arena, List::string(&escaped))
+                            scalar::boxed_t(&self.arena, lstr!(escaped))
                         })
                         .collect::<Status<std::rc::Rc<[Boxed]>>>()?,
                 )

@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use crate::function::Opts;
 use crate::types::Type;
-use crate::types::list::{Array, List};
+use crate::types::list::{Array, List, lstr};
 use crate::types::scalar::{self, Boxed, Scalar};
 use crate::utils;
 
@@ -166,17 +166,11 @@ fn read_rest(_: &List, _: Option<usize>) -> Status<List> {
 pub(crate) fn lines_monad(a: List, o: &Opts) -> Status<List> {
     let data: Status<Rc<[Boxed]>> = match (&a).into() {
         Ok(descriptor) => utils::with_file(descriptor, |file| {
-            BufReader::new(file)
-                .lines()
-                .map(|line| scalar::boxed(o.a, List::string(line?.as_str())))
-                .collect()
+            BufReader::new(file).lines().map(|line| scalar::boxed_t(o.a, lstr!(line?))).collect()
         }),
         _ if a.get_type() == b'C' => {
             let file = File::open(a.as_str()?)?;
-            BufReader::new(file)
-                .lines()
-                .map(|line| scalar::boxed(o.a, List::string(line?.as_str())))
-                .collect()
+            BufReader::new(file).lines().map(|line| scalar::boxed_t(o.a, lstr!(line?))).collect()
         }
         _ => {
             if cfg!(windows) {

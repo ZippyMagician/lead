@@ -417,3 +417,12 @@ Enabled with the `file` feature. Currently has:
 | `[]Fs.read` | Monadically takes file descriptor *or* literal file path. Dyadically the left argument is the maximum size of the *next* read in bytes, from the current point.|
 | `[]Fs.lines`| Reads lines of file descriptor *or* literal file path, returns list of strings. |
 | `[]Fs.write`| Takes file descriptor *or* literal file path as left argument, write is any `Type`. |
+
+### `[]Proc`
+Currently has:
+|    Name      |              Usage          |
+|:------------:|:---------------------------:|
+| `[]Proc.ARCH`| System architecture |
+| `[]Proc.OS`  | Current operating system |
+| `[]Proc.VERSION` | Release version or current build hash (if built from source) |
+| `[]Proc.NAME` | File name. `cli` if command line, `stdin` if passed to `[]I` via stdin and executed with `-e` |

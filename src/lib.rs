@@ -17,11 +17,9 @@ pub mod ffi;
 
 pub mod build {
     /// Version
-    #[cfg(not(feature = "wasm"))]
     pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
     /// Hash
-    #[cfg(not(feature = "wasm"))]
     pub const GIT_HASH: Option<&'static str> = option_env!("LEAD_BUILD_HASH");
 
     // Standard library

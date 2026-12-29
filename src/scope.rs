@@ -5,7 +5,7 @@ use std::rc::Rc;
 use crate::function::Function;
 use crate::internals::Internals;
 use crate::types::Type;
-use crate::types::list::List;
+use crate::types::list::{List, lstr};
 use crate::utils;
 
 use utils::error::{Status, err};
@@ -52,6 +52,7 @@ pub struct ScopeInternal {
 }
 
 impl ScopeInternal {
+    #[inline]
     fn new(internals: Rc<RefCell<Internals>>) -> Self {
         Self { parent: None, mutate_parent: false, env: FxHashMap::default(), internals }
     }
@@ -113,6 +114,11 @@ impl ScopeInternal {
         }
 
         self.env.insert(mstat(name), t);
+    }
+
+    #[inline]
+    pub fn write_proc_name(&self, name: &str) {
+        self.internals.borrow_mut().write_proc_name(name);
     }
 
     /// Used by `Callable::*_callr`
@@ -177,7 +183,7 @@ impl ScopeInternal {
     #[inline]
     #[cfg(not(feature = "wasm"))]
     pub fn pass_stdin(&self, val: &str) {
-        self.write_internal("I", Type::List(List::string(val))).unwrap();
+        self.write_internal("I", lstr!(val)).unwrap();
     }
 }
 

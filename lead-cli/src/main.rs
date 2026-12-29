@@ -170,12 +170,14 @@ fn main() -> Res {
         stdin.read_to_string(&mut buf)?;
     }
     if args.eval && buf != "" {
+        scope.borrow().write_proc_name("stdin");
         exec.silent = true;
         if let Err(e) = eval(&buf, &args, &mut parser, &mut exec) {
             println!("{e}");
             std::process::exit(1);
         }
         exec.silent = false;
+        scope.borrow().write_proc_name("cli");
         let val = exec.right.unwrap_or_else(|| List::Integers(Array::<i64>::empty()).into());
         exec.right = None;
         _ = s.write_internal("I", val);
@@ -188,6 +190,7 @@ fn main() -> Res {
 
     if let Mode::File(f) = &args.mode {
         if let Ok(program) = std::fs::read_to_string(f) {
+            scope.borrow().write_proc_name(f.to_string_lossy().as_ref());
             if let Err(e) = eval(&program, &args, &mut parser, &mut exec) {
                 println!("{e}");
                 process::exit(1);

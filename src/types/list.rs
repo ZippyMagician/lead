@@ -46,7 +46,8 @@ impl List {
     }
 
     #[inline]
-    pub fn string(data: &str) -> Self {
+    pub fn string<T: AsRef<str>>(data: T) -> Self {
+        let data = data.as_ref();
         let size = data.len();
         unsafe { Array::<u8>::alloc_iter(&[size], data.bytes()).unwrap() }
     }
@@ -1172,6 +1173,14 @@ impl<T: Scalar> From<&[T]> for Scalars<T> {
         Self { v: s.into(), s: 0, e: size }
     }
 }
+
+macro_rules! lstr {
+    ($val:expr) => {
+        $crate::types::Type::List($crate::types::list::List::string($val))
+    };
+}
+
+pub(crate) use lstr;
 
 // just in case
 #[test]

@@ -4,7 +4,7 @@ use crate::function::{Callable, Function, Rank, function};
 use crate::parse::{AccessorHead, Assignment, Node, OpHead};
 use crate::scope::Scope;
 use crate::types::Type;
-use crate::types::list::List;
+use crate::types::list::{List, lstr};
 use crate::types::map;
 use crate::utils::error::{Error, Status, err};
 use crate::utils::{self, Arena};
@@ -779,15 +779,11 @@ impl Exec {
                     .take()
                     .ok_or_else(|| err!(Argument, "Missing argument for tag '[?]'."; ?))?;
                 if right.is_map() {
-                    self.right = Some(List::string("[:]").into());
+                    self.right = Some(lstr!(":"));
                 } else if right.is_function() {
-                    self.right = Some(List::string("{}").into());
+                    self.right = Some(lstr!("@"));
                 } else {
                     let right = unsafe { right.to_list_unchecked() };
-                    if right.is_empty() {
-                        self.right = Some(List::string("()").into());
-                        return Ok(());
-                    }
                     self.right = Some(right.get_type().into())
                 }
             }

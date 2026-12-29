@@ -9,33 +9,30 @@ use std::io::{self, Write};
 use crate::function::{Def, Function, FunctionDef, WrappedDef, function};
 use crate::scope::mstat;
 use crate::types::Type;
-use crate::types::list::List;
+use crate::types::list::{List, lstr};
 #[allow(unused_imports)]
 use crate::types::map::map;
 use crate::utils;
 
 use utils::error::{Status, err};
 
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 
 #[derive(Clone, Debug, Default)]
+#[repr(transparent)]
 pub(crate) struct Internals {
     map: FxHashMap<&'static str, Type>,
-    uniq: FxHashSet<&'static str>,
 }
 
 #[allow(dead_code)]
 impl Internals {
     #[inline]
     pub(crate) fn new() -> Self {
-        #[allow(unused_mut)]
-        let mut uniq = FxHashSet::default();
         let mut map = FxHashMap::default();
         // Instants
         #[cfg(not(feature = "wasm"))]
         {
-            map.insert("I", List::empty().into()); // TODO: Initialize I
-            uniq.insert("STDOUT");
+            map.insert("I", lstr!("")); // TODO: Initialize I
         }
         let x: String = unsafe { crate::utils::BOXES }.iter().collect();
         let boxes = List::string(&x);
@@ -48,7 +45,7 @@ impl Internals {
         {
             map.insert(
                 "Fs",
-                map! {
+                Type::Map(map! {
                     // read/write default, opens descriptor / handle
                     "open" => function!(@ft; FTable::FsOpen).into();
                     // for closing descriptor / handle
@@ -61,10 +58,18 @@ impl Internals {
                     "lines" => function!(@ft; FTable::FsLines).into();
                     // can take direct file path
                     "write" => function!(@ft; FTable::FsWrite).into();
-                }
-                .into(),
+                }),
             );
         }
+        map.insert(
+            "Proc",
+            Type::Map(map! {
+                "ARCH" => lstr!(std::env::consts::ARCH);
+                "OS" => lstr!(std::env::consts::OS);
+                "VERSION" => lstr!(crate::build::GIT_HASH.unwrap_or(crate::build::VERSION));
+                "NAME" => lstr!("cli");
+            }),
+        );
 
         // Functions
         #[cfg(feature = "ffi")]
@@ -76,12 +81,12 @@ impl Internals {
         }
         map.insert("time", function!(@ft; FTable::Time).into());
         map.insert("import", function!(@ft; FTable::Import).into());
-        Self { map, uniq }
+        Self { map }
     }
 
     #[inline]
     pub(crate) fn has(&self, name: &str) -> bool {
-        self.map.contains_key(name) || self.uniq.contains(name)
+        self.map.contains_key(name) || matches!(name, "STDOUT")
     }
 
     #[inline]
@@ -101,6 +106,14 @@ impl Internals {
         match self.map.get(name) {
             Some(Type::Function(f)) => f.op_arity(),
             _ => None,
+        }
+    }
+
+    #[inline]
+    pub(crate) fn write_proc_name(&mut self, name: &str) {
+        match self.map.get_mut("Proc") {
+            Some(Type::Map(m)) => m.insert_static("NAME", lstr!(name)),
+            _ => unreachable!("Interpreter bug @ lead_core::internals"),
         }
     }
 
@@ -183,6 +196,7 @@ impl Internals {
         }
 
         if !self.map.contains_key(name) {
+            std::hint::cold_path();
             return err!(Scope, format!("Internal '[]{name}' not found."));
         }
 

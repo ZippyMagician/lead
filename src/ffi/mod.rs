@@ -6,7 +6,7 @@ use std::mem::ManuallyDrop;
 
 use crate::function::Function;
 use crate::types::Type as LeadType;
-use crate::types::list::{Array, List};
+use crate::types::list::{Array, List, lstr};
 use crate::types::map::Map;
 use crate::types::scalar::{self, Boxed, Scalar};
 use crate::utils::Arena;
@@ -270,9 +270,9 @@ impl OwnedArg {
             F64(f) => LeadType::List(Array::scalar(OrderedFloat(f))),
             Bool(b) => LeadType::List(Array::scalar(b)),
             Char(c) => LeadType::List(Array::scalar(c)),
-            Str(_, p) => LeadType::List(List::string(unsafe {
+            Str(_, p) => lstr!(unsafe {
                 str::from_utf8_unchecked(CStr::from_ptr(p as *const c_char).to_bytes())
-            })),
+            }),
             Void => LeadType::List(List::empty()),
             _ => todo!(),
         }
