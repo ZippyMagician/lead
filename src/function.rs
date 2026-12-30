@@ -296,48 +296,86 @@ impl Derived {
 }
 
 impl Callable {
+    #[inline]
     pub fn bind(self: &Rc<Self>, l: Type, r: Option<Type>) -> Function {
         let rk = self.r;
         Function::Callable(Rc::new(Self { o: Some(Operands { l, r }), ..(**self).clone() }), rk)
     }
 
+    #[inline]
+    pub fn pass_scope(self: &Rc<Self>, s: Scope) -> Self {
+        Callable { s, ..(**self).clone() }
+    }
+
+    // FIXME: Kinda hacky. If you return a boxed function that references the internal scope,
+    // this won't work. If you return a derived function that stores an internal block, this
+    // won't work. i.e., return a train that *includes* a block that *includes* reference to
+    // outer scope. This is pretty niche, but it would be expected to work.
+    fn pass_scope_loop(res: &mut Type, guard: &mut Guard, scope: Option<&Scope>) {
+        match res {
+            Type::Function(Function::Callable(c, _)) => {
+                std::hint::cold_path();
+                *c = Rc::new(
+                    c.pass_scope(scope.cloned().unwrap_or_else(|| guard.copy_from_inner())),
+                );
+            }
+            #[allow(unused_assignments)]
+            Type::Map(map) => {
+                std::hint::cold_path();
+                let mut guarded = None;
+                let scope = if let Some(s) = scope {
+                    s
+                } else {
+                    guarded = Some(guard.copy_from_inner());
+                    guarded.as_ref().unwrap()
+                };
+                for (_, value) in &mut map.internal {
+                    Self::pass_scope_loop(value, guard, Some(scope));
+                }
+            }
+            _ => {}
+        }
+    }
+
     #[inline(never)]
     pub fn monadic_callr(self: &Rc<Self>, ar: &Arena, _: &Scope, r: Rank, a: Type) -> Status<Type> {
-        let guard = Guard::open(&self.s);
+        let mut guard = Guard::open(&self.s);
         // See comment below
         let mut e = crate::exec::Exec::new_imm(ar.clone(), self.s.clone());
         e.pass_reference(self.clone(), r);
-        if a.is_list() && (r.m as usize) < unsafe { a.as_list_unchecked().dims() } {
+        let mut res = if a.is_list() && (r.m as usize) < unsafe { a.as_list_unchecked().dims() } {
             let Type::List(a) = a else { unreachable!() };
-            let res = apply_loosem(ar, a, r.m, |y| {
+            Type::from(apply_loosem(ar, a, r.m, |y| {
                 guard.reset();
                 self.s.borrow_mut().set_instant_static("y", y);
 
                 e.exec_block(&self.f)?;
                 e.right.take().unwrap_or_else(|| List::empty().into()).to_list()
-            });
-            res.map(Type::from)
+            })?)
         } else {
             self.s.borrow_mut().set_static("y", a);
             e.exec_block(&self.f)?;
-            Ok(e.right.unwrap_or_else(|| List::empty().into()))
-        }
+            e.right.unwrap_or_else(|| List::empty().into())
+        };
+
+        Self::pass_scope_loop(&mut res, &mut guard, None);
+        Ok(res)
     }
 
     #[inline(never)]
     pub fn dyadic_callr(
         self: &Rc<Self>, ar: &Arena, _: &Scope, r: Rank, a: Type, b: Type,
     ) -> Status<Type> {
-        let guard = Guard::open(&self.s);
+        let mut guard = Guard::open(&self.s);
         let mut e = crate::exec::Exec::new_imm(ar.clone(), self.s.clone());
         e.pass_reference(self.clone(), r);
-        if a.is_list()
+        let mut res = if a.is_list()
             && b.is_list()
             && ((r.d[0] as usize) < unsafe { a.as_list_unchecked().dims() }
                 || (r.d[1] as usize) < unsafe { b.as_list_unchecked().dims() })
         {
             let (Type::List(a), Type::List(b)) = (a, b) else { unreachable!() };
-            let res = apply_loosed(ar, a, b, r.d, |x, y| {
+            Type::from(apply_loosed(ar, a, b, r.d, |x, y| {
                 guard.reset();
                 let mut s = self.s.borrow_mut();
                 s.set_instant_static("x", x);
@@ -346,8 +384,7 @@ impl Callable {
 
                 e.exec_block(&self.f)?;
                 e.right.take().unwrap_or_else(|| List::empty().into()).to_list()
-            });
-            res.map(Type::from)
+            })?)
         } else {
             let mut s = self.s.borrow_mut();
             s.set_static("x", a);
@@ -355,8 +392,11 @@ impl Callable {
             drop(s);
 
             e.exec_block(&self.f)?;
-            Ok(e.right.unwrap_or_else(|| List::empty().into()))
-        }
+            e.right.unwrap_or_else(|| List::empty().into())
+        };
+
+        Self::pass_scope_loop(&mut res, &mut guard, None);
+        Ok(res)
     }
 }
 

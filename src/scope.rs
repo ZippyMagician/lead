@@ -222,6 +222,15 @@ impl<'a> Guard<'a> {
     pub fn reset(&self) {
         self.scope.borrow_mut().clear_inner();
     }
+
+    pub fn copy_from_inner(&mut self) -> Scope {
+        let new = MAPS.with(|p| p.borrow_mut().pop()).unwrap_or_default();
+        let save = self.scope.borrow_mut().swap_inner(new);
+        let mut parent = ScopeInternal::new(self.scope.borrow().internals.clone());
+        parent.parent = self.scope.borrow().parent.clone();
+        let _ = parent.swap_inner(save);
+        ScopeInternal::child(Rc::new(RefCell::new(parent)))
+    }
 }
 
 impl Drop for Guard<'_> {
