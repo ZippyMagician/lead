@@ -12,6 +12,7 @@ jobs:
       uses: actions/checkout@v4
     - name: Add WASM build target
       run: |
+        rustup update stable
         rustup target add wasm32-unknown-unknown
     #- name: Restore cache
     #  uses: actions/cache@v4

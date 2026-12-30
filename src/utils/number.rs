@@ -57,7 +57,7 @@ pub fn parse_radix(string: &str) -> Status<i64> {
         end += 1;
     }
 
-    let radix = string[start..end].parse::<u32>().unwrap();
+    let radix = string[start..end].parse::<u32>()?;
     let rest = replace_chars(&string[end + 1..]);
     i64::from_str_radix(&rest, radix).map_err(|e| e.into())
 }
