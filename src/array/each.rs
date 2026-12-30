@@ -19,8 +19,8 @@ use smallvec::{SmallVec, smallvec};
 pub unsafe fn scalar_xor(a: List, b: List) -> Status<List> {
     let mut a = unsafe { a.arrayb_unchecked() };
     let mut b = unsafe { b.arrayb_unchecked() };
-    scalar_op!("[`B] '+:'", a, b,
-        [l, r] = { *l ^ *r }; { *r ^ l }; { *l ^ r };
+    scalar_op!(1, "[`B] '+:'", a, b,
+        [l, r] = { *l ^ *r }; { *r ^ *l }; { *l ^ *r };
     )
     .map(List::Booleans)
 }
@@ -30,8 +30,8 @@ pub unsafe fn scalar_xor(a: List, b: List) -> Status<List> {
 pub unsafe fn scalar_and(a: List, b: List) -> Status<List> {
     let mut a = unsafe { a.arrayb_unchecked() };
     let mut b = unsafe { b.arrayb_unchecked() };
-    scalar_op!("[`B] '*'", a, b,
-        [l, r] = { *l && *r }; { *r && l }; { *l && r };
+    scalar_op!(1, "[`B] '*'", a, b,
+        [l, r] = { *l && *r }; { *r && *l }; { *l && *r };
     )
     .map(List::Booleans)
 }
@@ -41,8 +41,8 @@ pub unsafe fn scalar_and(a: List, b: List) -> Status<List> {
 pub unsafe fn scalar_or(a: List, b: List) -> Status<List> {
     let mut a = unsafe { a.arrayb_unchecked() };
     let mut b = unsafe { b.arrayb_unchecked() };
-    scalar_op!("[`B] '|'", a, b,
-        [l, r] = { *l || *r }; { *r || l }; { *l || r };
+    scalar_op!(1, "[`B] '|'", a, b,
+        [l, r] = { *l || *r }; { *r || *l }; { *l || *r };
     )
     .map(List::Booleans)
 }

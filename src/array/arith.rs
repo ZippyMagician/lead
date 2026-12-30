@@ -10,6 +10,7 @@ use ordered_float::{Float, OrderedFloat};
 macro_rules! create_op_typed {
     ($orig:ident, $t1:ty, $t2:ty, $t3:ty, $name:ident, $name2:ident, $mac:ident, |$a:ident, $b:ident| $body:block) => {
         #[inline(never)]
+        #[optimize(speed)]
         pub fn $name($a: $t1, $b: $t2) -> $t3 {
             if $a.len() >= $b.len() {
                 if $a.len() % $b.len() != 0 {
@@ -48,6 +49,7 @@ macro_rules! create_op_typed {
 
         // swapped
         #[inline(never)]
+        #[optimize(speed)]
         pub fn $name2($b: $t1, $a: $t2) -> $t3 {
             if $a.len() >= $b.len() {
                 if $a.len() % $b.len() != 0 {
@@ -103,7 +105,9 @@ macro_rules! maybe_expand {
             $opc
         }
 
+        // TODO: Change this
         #[inline(never)]
+        #[optimize(speed)]
         fn typed_op_char($a: Array<u8>, $b: Array<u8>) -> Status<Array<u8>> {
             if $a.len() > $b.len() {
                 if $a.len() % $b.len() != 0 {
@@ -180,6 +184,7 @@ macro_rules! create_op_generic {
             #![allow(unused_mut)]
             use List::{Booleans as B, Boxes as X, Doubles as F, Integers as I, String as C};
             use ordered_float::{Float, OrderedFloat};
+            use std::cmp;
             use std::ops::*;
             use $crate::array::arith::*;
             use $crate::array::cast::Castable;
@@ -318,16 +323,16 @@ create_op_generic!(
 create_op_generic!(
     max,
     |a, b| {
-        crate::utils::symbols::scalar_op!("[`I] '>.'", a, b,
-            [l, r] = { std::cmp::max(*l, *r) }; { std::cmp::max(l, *r) }; { std::cmp::max(*l, r) };
+        scalar_op!(8, "[`I] '>.'", a, b,
+            [l, r] = { cmp::max(*l, *r) }; { cmp::max(*l, *r) }; { cmp::max(*l, *r) };
         )
         .map(List::Integers)
     },
     {
         let mut a = a;
         let mut b = b;
-        crate::utils::symbols::scalar_op!("[`F] '>.'", a, b,
-            [l, r] = { std::cmp::max(*l, *r) }; { std::cmp::max(l, *r) }; { std::cmp::max(*l, r) };
+        scalar_op!(8, "[`F] '>.'", a, b,
+            [l, r] = { cmp::max(*l, *r) }; { cmp::max(*l, *r) }; { cmp::max(*l, *r) };
         )
         .map(List::Doubles)
     },
@@ -343,16 +348,16 @@ create_op_generic!(
 create_op_generic!(
     min,
     |a, b| {
-        crate::utils::symbols::scalar_op!("[`I] '<.'", a, b,
-            [l, r] = { std::cmp::min(*l, *r) }; { std::cmp::min(l, *r) }; { std::cmp::min(*l, r) };
+        scalar_op!(8, "[`I] '<.'", a, b,
+            [l, r] = { cmp::min(*l, *r) }; { cmp::min(*l, *r) }; { cmp::min(*l, *r) };
         )
         .map(List::Integers)
     },
     {
         let mut a = a;
         let mut b = b;
-        crate::utils::symbols::scalar_op!("[`F] '<.'", a, b,
-            [l, r] = { std::cmp::min(*l, *r) }; { std::cmp::min(l, *r) }; { std::cmp::min(*l, r) };
+        scalar_op!(8, "[`F] '<.'", a, b,
+            [l, r] = { cmp::min(*l, *r) }; { cmp::min(*l, *r) }; { cmp::min(*l, *r) };
         )
         .map(List::Doubles)
     },
@@ -370,16 +375,16 @@ create_op_generic!(
     |a, b| {
         let mut a = a.cast_f64().unwrap();
         let mut b = b.cast_f64().unwrap();
-        crate::utils::symbols::scalar_op!("[`I] '^'", a, b,
-            [l, r] = { l.powf(*r) }; { l.powf(*r) }; { l.powf(r) };
+        scalar_op!(8, "[`I] '^'", a, b,
+            [l, r] = { l.powf(*r) }; { l.powf(*r) }; { l.powf(*r) };
         )
         .map(List::Doubles)
     },
     {
         let mut a = a;
         let mut b = b;
-        crate::utils::symbols::scalar_op!("[`F] '^'", a, b,
-            [l, r] = { l.powf(*r) }; { l.powf(*r) }; { l.powf(r) };
+        scalar_op!(8, "[`F] '^'", a, b,
+            [l, r] = { l.powf(*r) }; { l.powf(*r) }; { l.powf(*r) };
         )
         .map(List::Doubles)
     },
@@ -455,9 +460,10 @@ create_op_generic!(
         }
 
         let hi = (a as i64).rem_euclid(b as i64);
-        if hi < 0 || hi > 255 {
-            std::hint::cold_path();
-            return err!(NaN, "[`C] '|' overflow.");
+        #[allow(unused_unsafe)]
+        unsafe { 
+            std::hint::assert_unchecked(hi >= 0);
+            std::hint::assert_unchecked(hi <= u8::MAX as i64);
         }
         Ok(hi as u8)
     },
@@ -468,14 +474,14 @@ create_op_generic!(
 create_op_generic!(
     binom,
     |a, b| {
-        crate::utils::symbols::scalar_op!("[`I] '!'", a, b,
-            [l, r] = { binom_i64(*l, *r) }; { binom_i64(l, *r) }; { binom_i64(*l, r) };
+        scalar_op!(8, "[`I] '!'", a, b,
+            [l, r] = { binom_i64(*l, *r) }; { binom_i64(*l, *r) }; { binom_i64(*l, *r) };
         )
         .map(List::Integers)
     },
     {
-        crate::utils::symbols::scalar_op!("[`F] '!'", a, b,
-            [l, r] = { binom_f64(*l, *r) }; { binom_f64(l, *r) }; { binom_f64(*l, r) };
+        scalar_op!(8, "[`F] '!'", a, b,
+            [l, r] = { binom_f64(*l, *r) }; { binom_f64(*l, *r) }; { binom_f64(*l, *r) };
         )
         .map(List::Doubles)
     },
@@ -571,8 +577,9 @@ macro_rules! impl_self_ops {
     ($($t:ty, $tr:ty, $name:ident, $fn:ident, $tag:expr);*;) => {$(
         impl $tr for Array<$t> {
             type Output = $crate::utils::error::Status<Array<$t>>;
+            #[optimize(speed)]
             fn $name(mut self, mut rhs: Self) -> Self::Output {
-                scalar_op!($tag, self, rhs, $fn)
+                scalar_op!(0, $tag, self, rhs, $fn)
             }
         }
     )*};

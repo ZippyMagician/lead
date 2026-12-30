@@ -24,4 +24,13 @@ pub mod build {
 
     // Standard library
     include!(concat!(env!("OUT_DIR"), "/std_imports.rs"));
+
+    // TODO: use this more
+    pub(crate) const SIMD_SIZE: usize = if cfg!(target_feature = "avx512f") {
+        512
+    } else if cfg!(target_feature = "avx") {
+        256
+    } else {
+        16
+    };
 }

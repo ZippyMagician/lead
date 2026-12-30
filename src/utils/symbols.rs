@@ -248,67 +248,48 @@ macro_rules! maybe_apply {
 
 pub(crate) use maybe_apply;
 
+// NOTE: `$bytes` outdated
 macro_rules! scalar_op {
-    ($op:expr, $a:ident, $b:ident, $d:ident) => {
-        scalar_op!($op, $a, $b,
-            [l, r] = { l.$d(*r) }; { l.$d(*r) }; { l.$d(r) };
+    ($bytes:expr, $op:expr, $a:ident, $b:ident, $d:ident) => {
+        scalar_op!($bytes, $op, $a, $b,
+            [l, r] = { l.$d(*r) }; { l.$d(*r) }; { l.$d(*r) };
         )
     };
 
-    ($op:expr, $a:ident, $b:ident, [$l:ident, $r:ident] = $bl:block) => {
-        scalar_op!($op, $a, $b, [$l, $r] = $bl; $bl; $bl;)
+    ($bytes:expr, $op:expr, $a:ident, $b:ident, [$l:ident, $r:ident] = $bl:block) => {
+        scalar_op!($bytes, $op, $a, $b, [$l, $r] = $bl; $bl; $bl;)
     };
 
-    // e1: L is &mut S, R is &S.
-    // e2: L is S, R is &mut S
-    // e3: L is &mut S, R is S
-    ($op:expr, $a:ident, $b:ident, [$l:ident, $r:ident] = $e1:block; $e2:block; $e3:block;) => {
+    ($bytes:expr, $op:expr, $a:ident, $b:ident, [$l:ident, $r:ident] = $e1:block; $e2:block; $e3:block;) => {{
         if $a.len() == $b.len() {
-            let values = $a.list_mut();
-            for ($l, $r) in values.iter_mut().zip($b.list()) {
-                *$l = $e1;
-            }
+            $a.zip_apply($b.list(), |$l, $r| $e1);
             Ok($a)
         } else if $a.is_empty() {
             Ok($b)
         } else if $b.is_empty() {
             Ok($a)
         } else if $a.is_scalar() {
-            // And now it's fucking slower?? what the fuck
-            /*for (l, r) in $b.list_mut().iter_mut().zip(
-                $a.list().iter().cycle()
-            ) {
-                *l = r.$d(*l)?;
-            }*/
-            let $l = $a.list()[0];
-            $crate::utils::symbols::for_0!($b; [$r] = $e2);
+            let value = unsafe { $a.list().as_ptr().read() }; // get unchecked
+            $b.zip_apply_scalar(&value, |$r, $l| $e2);
             Ok($b)
         } else if $b.is_scalar() {
-            let $r = $b.list()[0];
-            $crate::utils::symbols::for_0!($a; [$l] = $e3);
+            let value = unsafe { $b.list().as_ptr().read() };
+            $a.zip_apply_scalar(&value, |$l, $r| $e3);
             Ok($a)
         } else if $a.len() % $b.len() == 0 {
-            let m = $a.list_mut();
-            let o = $b.list();
-            for ($l, $r) in m.iter_mut().zip(o.iter().cycle()) {
-                *$l = $e1;
-            }
+            $a.zip_apply_cycle($b.list(), |$l, $r| $e1);
             Ok($a)
         } else if $b.len() % $a.len() == 0 {
-            let m = $b.list_mut();
-            let o = $a.list();
-            for ($r, $l) in m.iter_mut().zip(o.iter().cycle()) {
-                *$r = $e1;
-            }
+            $b.zip_apply_cycle($a.list(), |$r, $l| $e1);
             Ok($b)
         } else {
             err!(Rank, concat!($op, " dyadic."))
         }
-    };
+    }};
 }
 
 macro_rules! scalar_map {
-    ($op:expr, $a:ident, $b:ident, [$l:ident, $r:ident] = $e1:block; $e2:block; $e3:block;) => {
+    ($op:expr, $a:ident, $b:ident, [$l:ident, $r:ident] = $e1:block; $e2:block; $e3:block;) => {{
         if $a.len() == $b.len() {
             let values = $a.list();
             let rank = if $a.dims() >= $b.dims() { $a.rank() } else { $b.rank() };
@@ -354,11 +335,50 @@ macro_rules! scalar_map {
         } else {
             err!(Rank, concat!("dyadic ", $op))
         }
-    };
+    }};
+}
+
+macro_rules! scalar_op_cycle {
+    ($lanes:expr, $long:expr, $short:expr, $l:ident, $r:ident, $e:block) => {{
+        let long = $long;
+        let short = $short;
+        let period = short.len();
+
+        if period >= $lanes {
+            for block in long.chunks_exact_mut(period) {
+                for (l, $r) in block.iter_mut().zip(short) {
+                    let $l = &*l;
+                    *l = $e;
+                }
+            }
+        } else {
+            let buf: [_; 2 * $lanes] = std::array::from_fn(|i| short[i % period]);
+            let step = $lanes % period;
+            let mut off = 0;
+            let mut values = long.chunks_exact_mut($lanes);
+            for ls in &mut values {
+                let rs = &buf[off..off + $lanes];
+                for i in 0..$lanes {
+                    let $l = &ls[i];
+                    let $r = &rs[i];
+                    ls[i] = $e;
+                }
+                off += step;
+                if off >= period {
+                    off -= period;
+                }
+            }
+            for (l, $r) in values.into_remainder().iter_mut().zip(&buf[off..]) {
+                let $l = &*l;
+                *l = $e;
+            }
+        }
+    }};
 }
 
 pub(crate) use scalar_map;
 pub(crate) use scalar_op;
+pub(crate) use scalar_op_cycle;
 
 macro_rules! treat_as {
     ($tag:expr, $v:pat = $body:expr, $rest:expr) => {

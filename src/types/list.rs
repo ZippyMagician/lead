@@ -14,6 +14,7 @@ use crate::utils::Arena;
 use crate::utils::display_boxed_lines;
 use crate::utils::error::{Status, err};
 use crate::utils::list::with_list;
+use crate::utils::symbols::{build_rc, scalar_op_cycle};
 
 use ordered_float::OrderedFloat;
 use smallvec::{SmallVec, smallvec};
@@ -496,25 +497,22 @@ impl List {
     // Generic version of `Array::<T>::ranked`
     // SAFETY: Assumes all sizes within the struct are valid in respect to the data
     #[inline]
+    #[optimize(speed)]
     pub fn ranked(&self, dims: usize) -> Status<Vec<Self>> {
         if dims == 0 {
-            let mut v = Vec::with_capacity(self.len());
-            for i in 0..self.len() {
-                v.push(self.sliced(i, i + 1, &[1]));
-            }
-            Ok(v)
+            Ok((0..self.len()).into_iter().map(|i| self.sliced(i, i + 1, &[1])).collect())
         } else if dims >= self.dims() {
             Ok(vec![self.clone()])
         } else {
-            let ct: usize = self.rank().iter().take(dims).product();
+            let rank = self.rank();
+            let ct: usize = rank.iter().take(dims).product();
             check!(self.len() % ct == 0);
 
             let size = self.len() / ct;
-            let mut v = Vec::with_capacity(size);
-            for i in 0..size {
-                v.push(self.sliced(i * ct, i * ct + ct, &self.rank()[0..dims]));
-            }
-            return Ok(v);
+            Ok((0..size)
+                .into_iter()
+                .map(|i| self.sliced(i * ct, i * ct + ct, &rank[..dims]))
+                .collect())
         }
     }
 
@@ -792,25 +790,22 @@ impl<T: Scalar> Array<T> {
 
     // SAFETY: Assumes all sizes within the struct are valid in respect to the data
     #[inline]
+    #[optimize(speed)]
     pub fn ranked(&self, dims: usize) -> Status<Vec<Self>> {
         if dims == 0 {
-            let mut v = Vec::with_capacity(self.len());
-            for i in 0..self.len() {
-                v.push(self.sliced(i, i + 1, &[1]));
-            }
-            Ok(v)
+            Ok((0..self.len()).into_iter().map(|i| self.sliced(i, i + 1, &[1])).collect())
         } else if dims >= self.dims() {
             Ok(vec![self.clone()])
         } else {
-            let ct: usize = self.rank().iter().take(dims).product();
+            let rank = self.rank();
+            let ct: usize = rank.iter().take(dims).product();
             check!(self.len() % ct == 0);
 
             let size = self.len() / ct;
-            let mut v = Vec::with_capacity(size);
-            for i in 0..size {
-                v.push(self.sliced(i * ct, i * ct + ct, &self.rank()[0..dims]));
-            }
-            return Ok(v);
+            Ok((0..size)
+                .into_iter()
+                .map(|i| self.sliced(i * ct, i * ct + ct, &rank[..dims]))
+                .collect())
         }
     }
 
@@ -840,7 +835,107 @@ impl<T: Scalar> Array<T> {
         }
         unsafe { Self::alloc_iter(&rank, lists.iter().flat_map(|n| n.list()).copied()) }
     }
+
+    #[inline]
+    #[optimize(speed)]
+    pub(crate) fn zip_apply(&mut self, b: &[T], op: impl Fn(&T, &T) -> T) {
+        check!(self.dt.e <= self.dt.v.len(), "Slice end out of bounds.");
+        check!(self.dt.e >= self.dt.s, "Slice start greater than end.");
+        match Rc::get_mut(&mut self.dt.v) {
+            Some(buf) => {
+                for (l, r) in (&mut buf[self.dt.s..self.dt.e]).iter_mut().zip(b) {
+                    *l = op(l, r);
+                }
+            }
+            None => {
+                self.dt = Scalars {
+                    v: self.list().iter().zip(b).map(|(l, r)| op(l, r)).collect(),
+                    e: self.dt.e - self.dt.s,
+                    s: 0,
+                };
+            }
+        }
+    }
+
+    #[inline]
+    #[optimize(speed)]
+    pub(crate) fn zip_apply_scalar(&mut self, b: &T, op: impl Fn(&T, &T) -> T) {
+        check!(self.dt.e <= self.dt.v.len(), "Slice end out of bounds.");
+        check!(self.dt.e >= self.dt.s, "Slice start greater than end.");
+        match Rc::get_mut(&mut self.dt.v) {
+            Some(buf) => {
+                for l in (&mut buf[self.dt.s..self.dt.e]).iter_mut() {
+                    *l = op(l, b);
+                }
+            }
+            None => {
+                self.dt = Scalars {
+                    v: self.list().iter().map(|l| op(l, b)).collect(),
+                    e: self.dt.e - self.dt.s,
+                    s: 0,
+                };
+            }
+        }
+    }
 }
+
+macro_rules! impl_zip_cycle {
+    ($($t:ty),+) => {
+        $(impl Array<$t> {
+            // Assumes self is longer
+            #[inline]
+            #[optimize(speed)]
+            pub(crate) fn zip_apply_cycle(&mut self, b: &[$t], op: impl Fn(&$t, &$t) -> $t) {
+                const BYTES: usize = match <$t>::TYPE {
+                    b'B' | b'C' => 1,
+                    _ => 8,
+                };
+                const LANES: usize = const { 4 * $crate::build::SIMD_SIZE / 8 / BYTES };
+                check!(self.dt.e <= self.dt.v.len(), "Slice end out of bounds.");
+                check!(self.dt.e >= self.dt.s, "Slice start greater than end.");
+                match Rc::get_mut(&mut self.dt.v) {
+                    Some(buf) => {
+                        scalar_op_cycle!(LANES, &mut buf[self.dt.s..self.dt.e], b, l, r, { op(l, r) });
+                    }
+                    None => {
+                        let period = b.len();
+                        if period >= LANES {
+                            self.dt.v = build_rc(self.len(), |v| {
+                                for block in self.list().chunks_exact(period) {
+                                    v.extend_iter(block.iter().zip(b).map(|(l, r)| op(l, r)));
+                                }
+                                Ok(())
+                            }).unwrap();
+                        } else {
+                            self.dt.v = build_rc(self.len(), |v| {
+                                let buf: [_; 2 * LANES] = ::std::array::from_fn(|i| b[i % period]);
+                                let step = LANES % period;
+                                let mut off = 0;
+                                let mut values = self.list().chunks_exact(LANES);
+                                for ls in &mut values {
+                                    let rs = &buf[off..off + LANES];
+                                    for i in 0..LANES {
+                                        v.push(op(&ls[i], &rs[i]));
+                                    }
+                                    off += step;
+                                    if off >= period {
+                                        off -= period;
+                                    }
+                                }
+                                v.extend_iter(values.remainder().iter().zip(&buf[off..]).map(|(l, r)| op(l, r)));
+                                Ok(())
+                            }).unwrap();
+                        }
+                        self.dt.e = self.dt.e - self.dt.s;
+                        self.dt.s = 0;
+                    }
+                }
+            }
+        })+
+    }
+}
+
+impl_zip_cycle![i64, OrderedFloat<f64>, u8, bool];
 
 #[inline]
 fn eq_rank(a: &[usize], b: &[usize]) -> bool {
@@ -1077,6 +1172,8 @@ impl<T: Scalar> Scalars<T> {
 
     #[inline(always)]
     pub(crate) fn list_mut(&mut self) -> &mut [T] {
+        check!(self.e <= self.v.len(), "Slice end out of bounds.");
+        check!(self.e >= self.s, "Slice start greater than end.");
         if Rc::get_mut(&mut self.v).is_none() {
             self.v = self.v[self.s..self.e].iter().copied().collect();
             self.e -= self.s;
