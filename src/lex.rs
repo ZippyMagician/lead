@@ -14,6 +14,7 @@ pub enum TokenTag {
     Radix,
     /// `'hello world'`
     String,
+    Unicode,
     /// `for`, `print`, `add`, etc.
     Literal,
     /// `+`, `=`, etc
@@ -113,6 +114,9 @@ impl<'a> Lexer<'a> {
             }
             '-' if self.next_if(|c| c == '-').is_some() => Ok(self.skip_comment()?),
             c if c.is_ascii_punctuation() => self.maybe_builtin(c, start),
+            'u' if self.next_if(|c| c == '\'').is_some() => {
+                self.consume_string(TokenTag::Unicode, start + 1)
+            }
             _ => self.consume_lit(chr, start),
             // _ => err!(Syntax, "Unrecognized token."),
         })
@@ -121,7 +125,7 @@ impl<'a> Lexer<'a> {
     fn maybe_builtin(&mut self, chr: char, start: usize) -> Status<Token<'a>> {
         match chr {
             ':' => tok!(Colon, &self.input[start..start + 1]),
-            '\'' => self.consume_string(start),
+            '\'' => self.consume_string(TokenTag::String, start),
             '`' => self.maybe_word(start),
             '{' => {
                 if self.next_if(|c| c == '{').is_some() {
@@ -283,7 +287,7 @@ impl<'a> Lexer<'a> {
         tok!(Literal, &self.input[start..end])
     }
 
-    fn consume_string(&mut self, start: usize) -> Status<Token<'a>> {
+    fn consume_string(&mut self, tag: TokenTag, start: usize) -> Status<Token<'a>> {
         let mut lines = 0;
         let mut end = start + 2; // start is `'`, end is `'`
         let mut prev = '\'';
@@ -298,7 +302,7 @@ impl<'a> Lexer<'a> {
         }
 
         self.line += lines;
-        tok!(String, &self.input[start + 1..end - 1])
+        Ok((tag, &self.input[start + 1..end - 1]))
     }
 
     // Symbols are one character, possibly with a colon or period following it.

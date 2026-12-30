@@ -1,5 +1,6 @@
 use std::fmt::{self, Debug};
 use std::iter::Peekable;
+use std::rc::Rc;
 use std::slice::Iter;
 
 use crate::builtins::operators::{self, Operator};
@@ -15,6 +16,7 @@ use crate::utils::number::*;
 use crate::utils::{Arena, escape_str, generate_block, generate_callable};
 
 use rustc_hash::FxHashMap;
+use smallvec::smallvec;
 
 #[derive(Clone)]
 #[repr(C, u8)]
@@ -181,10 +183,9 @@ impl<'a> Parser<'a> {
         use TokenTag::*;
 
         Some(match t.0 {
-            Number => self.consume_primitive_num(t),
-            Float => self.consume_primitive_num(t),
-            Radix => self.consume_primitive_num(t),
+            Number | Float | Radix => self.consume_primitive_num(t),
             String => self.consume_primitive_string(t.1),
+            Unicode => self.consume_primitive_unicode(t.1),
             Symbol if t.1 == "[" => self.maybe_assign_destruct(),
             Symbol | CloseBracket => {
                 let f = symbols::Symbol::get_symbol(t.1).unwrap().getfn();
@@ -597,6 +598,42 @@ impl<'a> Parser<'a> {
                         .map(|s| {
                             let escaped = escape_str(s);
                             scalar::boxed_t(&self.arena, lstr!(escaped))
+                        })
+                        .collect::<Status<std::rc::Rc<[Boxed]>>>()?,
+                )
+                .into(),
+            ))
+        }
+    }
+
+    fn consume_primitive_unicode(&mut self, t: &'a str) -> Status<Node<'a>> {
+        self.buf.push(t);
+        while let Some((_, s)) = self.next_if(TokenTag::Unicode) {
+            self.i += 1;
+            self.buf.push(s);
+        }
+
+        if self.buf.len() == 1 {
+            let x = unsafe { *self.buf.get_unchecked(0) };
+            self.buf.clear();
+            let escaped = escape_str(x);
+
+            let rc: Rc<[i64]> = escaped.chars().map(|c| c as i64).collect();
+            let len = rc.len();
+            Ok(Node::Type(Type::List(List::Integers(Array::new(rc, 1, smallvec![len])))))
+        } else {
+            Ok(Node::Type(
+                Array::<Boxed>::from_vec(
+                    self.buf
+                        .drain(..)
+                        .map(|s| {
+                            let escaped = escape_str(s);
+                            let rc: Rc<[i64]> = escaped.chars().map(|c| c as i64).collect();
+                            let len = rc.len();
+                            scalar::boxed(
+                                &self.arena,
+                                List::Integers(Array::new(rc, 1, smallvec![len])),
+                            )
                         })
                         .collect::<Status<std::rc::Rc<[Boxed]>>>()?,
                 )

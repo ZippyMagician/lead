@@ -37,8 +37,7 @@ const COMMENT: &str = "\x1b[90;3m";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Tag {
-    Number,
-    Float,
+    Numeric,
     String,
     Literal,
     Internal,
@@ -61,16 +60,16 @@ type Token = (Tag, usize, usize);
 fn color(t: Tag) -> &'static str {
     use self::Tag::*;
     match t {
-        Number | Float => "\x1b[36m", // cyan
-        String => "\x1b[32m",         // green
-        Literal => "",                // white
-        Internal => "\x1b[1m",        // bold
-        Symbol => "\x1b[35m",         // magenta
-        Operator => "\x1b[31m",       // red
-        Colon | Dot => "\x1b[33m",    // yellow
-        Tag | Rank => "\x1b[33m",     // yellow
-        Ctrl => "\x1b[34m",           // blue
-        Comment => COMMENT,           // italics
+        Numeric => "\x1b[36m",     // cyan
+        String => "\x1b[32m",      // green
+        Literal => "",             // white
+        Internal => "\x1b[1m",     // bold
+        Symbol => "\x1b[35m",      // magenta
+        Operator => "\x1b[31m",    // red
+        Colon | Dot => "\x1b[33m", // yellow
+        Tag | Rank => "\x1b[33m",  // yellow
+        Ctrl => "\x1b[34m",        // blue
+        Comment => COMMENT,        // italics
         Whitespace | EOF => "",
     }
 }
@@ -116,9 +115,13 @@ pub(crate) fn parse<'a>(src: &'a str, toks: &'a [(TokenTag, &'a str)]) -> Vec<To
         }
         let mut start = s.as_ptr().addr() - base;
         let mut end = start + s.len();
-        if tag == TokenTag::String {
+        if matches!(tag, TokenTag::String | TokenTag::Unicode) {
             let opener = b[start - 1];
-            start -= 1;
+            match tag {
+                TokenTag::String => start -= 1,
+                TokenTag::Unicode => start -= 2,
+                _ => unsafe { std::hint::unreachable_unchecked() },
+            }
             if opener == b'\'' && b.get(end) == Some(&b'\'') {
                 end += 1;
             }
@@ -129,9 +132,8 @@ pub(crate) fn parse<'a>(src: &'a str, toks: &'a [(TokenTag, &'a str)]) -> Vec<To
         }
 
         let new_tag = match tag {
-            TokenTag::Number => Tag::Number,
-            TokenTag::Float => Tag::Float,
-            TokenTag::String => Tag::String,
+            TokenTag::Number | TokenTag::Float | TokenTag::Radix => Tag::Numeric,
+            TokenTag::String | TokenTag::Unicode => Tag::String,
             TokenTag::Literal => Tag::Literal,
             TokenTag::Symbol => Tag::Symbol,
             // TokenTag::Operator if s == "@" && i < toks.len() - 1 => {
