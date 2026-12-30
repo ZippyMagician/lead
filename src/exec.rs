@@ -72,6 +72,9 @@ impl Exec {
                 && !v.is_empty_strict()
             {
                 println!("{}", utils::maybe_utf8(v)?);
+            } else {
+                // NOTE: this is faster then taking the option first
+                self.right = None;
             }
         }
         self.run_gc();
@@ -114,6 +117,14 @@ impl Exec {
         Ok(())
     }
 
+    #[inline(always)]
+    fn store(&mut self, v: Type) {
+        // NOTE: Could check if self.right is already set and throw and error,
+        // but this adds a bit of overhead, and the check itself isn't *really*
+        // neccessary in my opinion.
+        self.right = Some(v);
+    }
+
     #[inline]
     fn exec_line<'a>(&mut self, line: &[Node<'a>]) -> Status {
         if line.is_empty() {
@@ -124,32 +135,46 @@ impl Exec {
         let mut i = line.len() - 1;
         loop {
             match unsafe { line.get_unchecked(i) } {
-                Type(t) => self.right = Some(t.clone()),
-                Literal(l) => self.right = Some(self.exec_literal(l, line, &mut i)?),
-                LiteralInternal(l) => self.right = self.exec_internal(l, line, &mut i)?,
+                Type(t) => self.store(t.clone()),
+                Literal(l) => {
+                    let t = self.exec_literal(l, line, &mut i)?;
+                    self.store(t);
+                }
+                LiteralInternal(l) => {
+                    let t = self.exec_internal(l, line, &mut i)?;
+                    if let Some(t) = t {
+                        self.store(t);
+                    }
+                }
                 Tag(t) => self.exec_tag(t, line, &mut i)?,
-                Function(f) => self.right = Some(self.exec_function(&f, line, &mut i)?),
+                Function(f) => {
+                    let t = self.exec_function(&f, line, &mut i)?;
+                    self.store(t);
+                }
                 BlockOpL => {
                     let t = self.operand(true)?;
-                    self.right = Some(if t.is_function() {
+                    let t = if t.is_function() {
                         let f = unsafe { t.as_function_unchecked() };
                         self.exec_function(f, line, &mut i)?
                     } else {
                         t
-                    });
+                    };
+                    self.store(t);
                 }
                 BlockOpR => {
                     let t = self.operand(false)?;
-                    self.right = Some(if t.is_function() {
+                    let t = if t.is_function() {
                         let f = unsafe { t.as_function_unchecked() };
                         self.exec_function(f, line, &mut i)?
                     } else {
                         t
-                    });
+                    };
+                    self.store(t);
                 }
                 Op(o, l, r) => {
                     let op = self.exec_operator(o, l.as_ref(), r.as_ref().map(|r| r.as_ref()))?;
-                    self.right = Some(self.exec_function(&op, line, &mut i)?);
+                    let t = self.exec_function(&op, line, &mut i)?;
+                    self.store(t);
                 }
                 Assign { head, body } => self.exec_assignment(
                     head,
@@ -157,23 +182,27 @@ impl Exec {
                     i > 0 && !utils::is_instant(&line[i - 1], &self.scope),
                 )?,
                 If { cond, body, otherwise } => {
-                    self.right = Some(self.exec_if(cond, body, otherwise, line, &mut i)?);
+                    let t = self.exec_if(cond, body, otherwise, line, &mut i)?;
+                    self.store(t);
                 }
                 n @ Group(_) if utils::is_instant(&n, &self.scope) => {
-                    self.right = Some(self.exec_instant(n)?)
+                    let t = self.exec_instant(n)?;
+                    self.store(t);
                 }
                 Group(g) => {
                     let train = self.exec_train(g)?;
-                    self.right = Some(self.exec_function(&train, line, &mut i)?);
+                    let t = self.exec_function(&train, line, &mut i)?;
+                    self.store(t);
                 }
                 n @ Map(_) => self.right = Some(self.exec_instant(n)?),
                 n @ Accessor(_, _) if utils::is_instant(&n, &self.scope) => {
-                    self.right = Some(self.exec_instant(n)?)
+                    let t = self.exec_instant(n)?;
+                    self.store(t);
                 }
                 Accessor(head, body) => {
                     let sc = self.scope.clone();
                     let s = sc.borrow();
-                    self.right = Some(match head {
+                    let t = match head {
                         AccessorHead::Literal(head) => s.with(head, |m| {
                             self.exec_function(
                                 m.as_map()?.get_into(&body[0], &body[1..])?.as_function()?,
@@ -186,7 +215,8 @@ impl Exec {
                             line,
                             &mut i,
                         ),
-                    }?);
+                    }?;
+                    self.store(t);
                 }
                 #[cfg(feature = "wasm")]
                 Line => {
@@ -395,7 +425,9 @@ impl Exec {
     ) -> Status<Type> {
         if self.block && name == "v" {
             if self.right.is_none() {
-                return err!(Argument, "Missing argument for 'v'.");
+                let (v, r) = self.reference.as_ref().unwrap();
+                return Ok(Type::Function(Function::Callable(v.clone(), *r)));
+                // return err!(Argument, "Missing argument for 'v'.");
             }
             let mut left = None;
             let right = self.right.take().unwrap();
@@ -452,7 +484,8 @@ impl Exec {
             Ok(Some(it.get(name)?.clone()))
         } else {
             if self.right.is_none() {
-                return err!(Argument, format!("Missing argument for '[]{name}'."));
+                return Ok(Some(unsafe { it.get_function(name).clone().into() }));
+                // return err!(Argument, format!("Missing argument for '[]{name}'."));
             }
             let right = self.right.take().unwrap();
             let f = unsafe { it.get_function(name).clone() };
@@ -473,7 +506,8 @@ impl Exec {
         &mut self, f: &Function, line: &[Node<'a>], i: &mut usize,
     ) -> Status<Type> {
         if self.right.is_none() {
-            return err!(Argument, "Missing argument for function.");
+            return Ok(Type::Function(f.clone()));
+            // return err!(Argument, "Missing argument for function.");
         }
         let right = self.right.take().unwrap();
         // TODO: Check is value is map, support alternate block calls
@@ -718,6 +752,7 @@ impl Exec {
             self.exec_instant_assignment(head, list.clone())?;
             if preserve_instant {
                 // Preserves when used
+                // Already errors above, no need to use `self.store` here
                 self.right = Some(list);
             }
         } else {
