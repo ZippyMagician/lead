@@ -1,14 +1,16 @@
 # Build artifacts
 /target
 /build
-
-*.vim
-history.txt
-
 /test/*.o
 /test/*.so
+
+# Other
+*.vim
 /tmp
 
+# Debugging
+*.txt
+lead_*
 *.out
 vgcore*
 

@@ -24,7 +24,7 @@ pub(crate) fn import_monad(a: Type, o: &Opts) -> Status<Type> {
             }
         }
         Cow::Owned(
-            read_to_string(name)
+            read_to_string(name.as_ref())
                 .map_err(|_| err!(Scope, format!("File {name:?} not found to import."); ?))?,
         )
     };
@@ -105,17 +105,19 @@ pub(crate) fn proc_exec(a: Type, o: &Opts) -> Status<Type> {
             .list()
             .iter()
             .map(|n| n.unbox().as_list()?.as_str())
-            .collect::<Status<Vec<&str>>>()?;
+            .collect::<Status<Vec<Cow<'_, str>>>>()?;
         let (cmd, args) = cmds
             .split_first()
             .ok_or_else(|| err!(Argument, "Expected list of at least 2 strings"; ?))?;
-        out = Command::new(cmd).args(args).output()?
+        out = Command::new(cmd.as_ref()).args(args.iter().map(|s| &**s)).output()?
     } else {
         let cmd = a.as_list()?.as_str()?;
-        out = Command::new(cmd).output()?;
+        out = Command::new(cmd.as_ref()).output()?;
     };
 
-    if let Some(code) = out.status.code() && code != 0 {
+    if let Some(code) = out.status.code()
+        && code != 0
+    {
         return err!(Internal, format!("'[]Proc.exec' exited with code: {code}."));
     }
 
@@ -139,4 +141,3 @@ pub(crate) fn proc_exec(a: Type, o: &Opts) -> Status<Type> {
 pub(crate) fn proc_exec_dyad(_: Type, _: Type, _: &Opts) -> Status<Type> {
     err!(Argument, "'[]Proc.exec' expects only 1 argument.")
 }
-

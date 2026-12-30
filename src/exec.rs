@@ -71,7 +71,7 @@ impl Exec {
                 && let Some(v) = self.right.take()
                 && !v.is_empty_strict()
             {
-                println!("{}", utils::maybe_utf8(v)?);
+                println!("{}", utils::maybe_utf8(&v)?);
             } else {
                 // NOTE: this is faster then taking the option first
                 self.right = None;
@@ -86,7 +86,7 @@ impl Exec {
         let mut s = String::new();
         self.exec_line(line)?;
         if let Some(v) = self.right.take() {
-            s.push_str(&utils::maybe_utf8(v)?);
+            s.push_str(&utils::maybe_utf8(&v)?);
         }
 
         self.run_gc();
@@ -101,7 +101,7 @@ impl Exec {
             if let Some(v) = self.right.take()
                 && !v.is_empty_strict()
             {
-                s.push_str(&utils::maybe_utf8(v)?);
+                s.push_str(&utils::maybe_utf8(&v)?);
                 s.push('\n');
             }
         }

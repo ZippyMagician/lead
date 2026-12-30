@@ -674,7 +674,7 @@ pub(super) fn binom(a: Type, b: Type, o: &Opts) -> Status<Type> {
             Boxes(mut b) => {
                 for_0!(b; [k] = {
                     let key = k.unbox().as_list()?.as_str()?;
-                    let value = a.get(key)?;
+                    let value = a.get(&key)?;
                     scalar::boxed_t(o.a, value.clone())?
                 });
                 Ok(Type::List(Boxes(b)))
@@ -697,7 +697,7 @@ pub(super) fn binom(a: Type, b: Type, o: &Opts) -> Status<Type> {
             for (a, b) in a.list().iter().zip(b.list()) {
                 let key = a.unbox().as_list()?.as_str()?;
                 let value = b.unbox();
-                map.insert(key, value.clone());
+                map.insert(&key, value.clone());
             }
             Ok(Type::Map(map))
         }

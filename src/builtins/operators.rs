@@ -474,7 +474,7 @@ pub(crate) fn wrapped(f: Type, a: &Arena, s: &Scope) -> Status<Function> {
                 List::Boxes(mut b) => {
                     for_0!(b; [k] = {
                         let key = k.unbox().as_list()?.as_str()?;
-                        let value = map.get(key)?;
+                        let value = map.get(&key)?;
                         scalar::boxed_t(o.a, value.clone())?
                     });
                     Ok(Type::List(List::Boxes(b)))

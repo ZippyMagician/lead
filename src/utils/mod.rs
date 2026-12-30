@@ -14,7 +14,7 @@ use super::function::{Callable, Function};
 use super::parse::{AccessorHead, Node};
 use super::scope::Scope;
 use super::types::Type;
-use super::utils::error::{Status, err};
+use super::utils::error::Status;
 use super::utils::number::ZERO;
 
 use ordered_float::{FloatCore, OrderedFloat};
@@ -43,19 +43,13 @@ macro_rules! check {
     };
 }
 
-#[inline(always)]
-pub fn maybe_utf8(v: Type) -> Status<String> {
-    if !v.is_empty() && v.is_list() && unsafe { v.as_list_unchecked().get_type() == b'C' } {
-        let list = unsafe { v.as_list_unchecked() };
-        let lines = unsafe { list.listc_unchecked() };
-        for line in lines.chunks_exact(list.rank()[0]) {
-            if str::from_utf8(line).is_err() {
-                return err!(Value, "Attempt to display invalid UTF-8 string.");
-            }
-        }
-        Ok(format!("{list}"))
-    } else {
-        Ok(format!("{v}"))
+#[inline]
+pub fn maybe_utf8<'a>(v: &'a Type) -> Status<Cow<'a, str>> {
+    use crate::types::list::List::*;
+
+    match v {
+        Type::List(l @ String(_)) => l.as_str(),
+        v => Ok(Cow::Owned(v.to_string())),
     }
 }
 

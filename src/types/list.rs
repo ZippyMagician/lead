@@ -3,6 +3,7 @@
 // That is, numeric / character / boxed
 // Maybe booleans as well?
 
+use std::borrow::Cow;
 use std::fmt::{self, Display};
 use std::hash::Hash;
 use std::hint;
@@ -232,14 +233,22 @@ impl List {
     }
 
     #[inline]
-    pub fn as_str<'a>(&'a self) -> Status<&'a str> {
-        if let Self::String(c) = &self {
-            match str::from_utf8(c.list()) {
-                Ok(ok) => Ok(ok),
+    pub fn as_str<'a>(&'a self) -> Status<Cow<'a, str>> {
+        match &self {
+            Self::String(c) => match str::from_utf8(c.list()) {
+                Ok(ok) => Ok(Cow::Borrowed(ok)),
                 _ => err!(Value, "Invalid UTF-8 string."),
-            }
-        } else {
-            err!(Value, "List not [`C].")
+            },
+            Self::Integers(i) => match i
+                .list()
+                .iter()
+                .map(|&i| (0 <= i && i <= u32::MAX as i64).then(|| char::from_u32(i as u32)).flatten())
+                .collect::<Option<String>>()
+            {
+                Some(s) => Ok(Cow::Owned(s)),
+                _ => err!(Value, "Invalid unicode graphemes."),
+            },
+            _ => err!(Value, "List not a valid string."),
         }
     }
 
