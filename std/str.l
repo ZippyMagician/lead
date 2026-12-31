@@ -1,7 +1,12 @@
+LF :: '\n'
+S  :: ' '
+
 -- Cut string on newlines
 cutLF:]?&:}10(|*+\&`{)&+&=
--- Cut on scalar
+-- Cut on scalar, default is space
 cut:' '&:{{(]?&:}x(|*+\&`{)&+&=)y}}
+-- Join boxed strings with string delim., default is space
+strjn:' '&:(#&[}<&[,":&`;])
 -- Encode UTF-8 to bytes (assumes valid)
 u8e:{{
     n:{+/@99]128 2048 65536<:\y
