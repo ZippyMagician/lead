@@ -9,7 +9,7 @@ use utils::error::{Status, err};
 
 // Extern declaration of shared object library
 pub(crate) fn extern_monad(a: List, _: &Opts) -> Status<List> {
-    internal::load_library(a.as_str()?)?;
+    internal::load_library(a.as_str()?.as_ref())?;
     Ok(List::empty())
 }
 
@@ -21,7 +21,7 @@ pub(crate) fn extern_dyad(_: List, _: List, _: &Opts) -> Status<List> {
 // through all currently declared shared object libraries. Expects specific
 // signature to be valid.
 pub(crate) fn link_monad(a: Type, _: &Opts) -> Status<Type> {
-    let sym = internal::link_symbol(a.as_list()?.as_str()?)?;
+    let sym = internal::link_symbol(a.as_list()?.as_str()?.as_ref())?;
     Ok(function!(move |a, b, o| {
         internal::call_symbol(sym, None, o.a, a.to_list()?, b.map(|n| n.to_list()).transpose()?)
             .map(Type::from)

@@ -12,11 +12,9 @@ use crate::types::list::{Array, List, lstr};
 use crate::types::scalar::{self, Boxed, Scalar};
 use crate::utils;
 
-use utils::error::{Error, Status, err};
+use utils::error::{Status, err};
 use utils::list::iter_ints;
 use utils::symbols::build_rc;
-
-use smallvec::smallvec;
 
 #[cfg(windows)]
 fn open_rest(f: File) -> Status<List> {
@@ -38,7 +36,7 @@ fn open_rest(_: File) -> Status<List> {
 #[inline(always)]
 pub(crate) fn open_monad(a: List, _: &Opts) -> Status<List> {
     let path = a.as_str()?;
-    let file = OpenOptions::new().read(true).write(true).open(path)?;
+    let file = OpenOptions::new().read(true).write(true).open(path.as_ref())?;
     open_rest(file)
 }
 
@@ -84,7 +82,7 @@ pub(crate) fn open_dyad(a: List, b: List, _: &Opts) -> Status<List> {
         .write(fl >> 1 & 1 == 1)
         .create(fl >> 2 & 1 == 1)
         .append(fl >> 3 & 1 == 1)
-        .open(b.as_str()?)?;
+        .open(b.as_str()?.as_ref())?;
     open_rest(file)
 }
 
@@ -128,23 +126,23 @@ pub(crate) fn read_dyad(a: List, b: List, _: &Opts) -> Status<List> {
 
 #[cfg(any(windows, unix))]
 fn read_rest(a: &List, size: Option<usize>) -> Status<List> {
-    let data = match a.into() {
+    match a.into() {
         Ok(descriptor) => utils::with_file(descriptor, |file| {
             let v = utils::read_bytes(file, size)?;
             let rc = build_rc(v.len(), |b| {
                 b.extend(&v[..]);
                 Ok(())
             })?;
-            Ok::<_, utils::error::Error>(Array::new(rc, 1, smallvec![v.len()]))
+            Ok(Array::new_1d(rc))
         }),
         _ if a.get_type() == b'C' => {
-            let mut file = File::open(a.as_str()?)?;
+            let mut file = File::open(a.as_str()?.as_ref())?;
             let v = utils::read_bytes(&mut file, size)?;
             let rc = build_rc(v.len(), |b| {
                 b.extend(&v[..]);
                 Ok(())
             })?;
-            Ok::<_, Error>(Array::new(rc, 1, smallvec![v.len()]))
+            Ok(Array::new_1d(rc))
         }
         _ => {
             if cfg!(unix) {
@@ -153,8 +151,7 @@ fn read_rest(a: &List, size: Option<usize>) -> Status<List> {
                 err!(Value, "'[]Fs.read' expected file handle or literal path.")
             }
         }
-    };
-    Ok(List::String(data?))
+    }
 }
 
 #[cfg(all(not(windows), not(unix)))]
@@ -169,7 +166,7 @@ pub(crate) fn lines_monad(a: List, o: &Opts) -> Status<List> {
             BufReader::new(file).lines().map(|line| scalar::boxed_t(o.a, lstr!(line?))).collect()
         }),
         _ if a.get_type() == b'C' => {
-            let file = File::open(a.as_str()?)?;
+            let file = File::open(a.as_str()?.as_ref())?;
             BufReader::new(file).lines().map(|line| scalar::boxed_t(o.a, lstr!(line?))).collect()
         }
         _ => {
@@ -181,9 +178,7 @@ pub(crate) fn lines_monad(a: List, o: &Opts) -> Status<List> {
         }
     };
 
-    let data = data?;
-    let size = data.len();
-    Ok(List::Boxes(Array::new(data, 1, smallvec![size])))
+    Ok(Array::new_1d(data?))
 }
 
 #[cfg(all(not(windows), not(unix)))]
@@ -250,7 +245,7 @@ pub(crate) fn write_dyad(a: Type, b: Type, _: &Opts) -> Status<Type> {
         })? as i64)
         .into()),
         _ if matches!(a, Type::List(List::String(_))) => unsafe {
-            let mut file = File::open(a.as_list_unchecked().as_str()?)?;
+            let mut file = File::open(a.as_list_unchecked().as_str()?.as_ref())?;
             Ok(Array::scalar(match b {
                 Type::List(List::String(s)) => file.write(s.list()),
                 other => {

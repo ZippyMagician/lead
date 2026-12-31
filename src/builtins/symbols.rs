@@ -19,6 +19,7 @@ use crate::check;
 use crate::function::Opts;
 use crate::types::Type;
 use crate::types::list::{Array, INLINE_SIZE, List};
+use crate::types::map::Map;
 use crate::types::scalar::{self, Boxed, Scalar};
 
 use crate::utils;
@@ -39,7 +40,7 @@ use smallvec::{SmallVec, smallvec};
 #[repr(u8)]
 pub enum Symbol {
     /// `+`
-    Plus = 0,
+    Plus = 0, // NOTE: Don't make this non-zero
     /// `+:`
     PlusColon,
     /// `-`
@@ -327,15 +328,15 @@ pub(super) fn reciprocal(a: List, o: &Opts) -> Status<List> {
             for_0!(l; [v] = v.recip());
             Ok(Doubles(l))
         }
+        // NOTE: Could drop `ranked` for `build_rc` directly
         Booleans(b) => {
             let ranks = b.ranked(1)?;
             match b.rank()[0] {
                 0..=8 => {
-                    let mut rank: SmallVec<[usize; 2]> = b.rank().iter().skip(1).copied().collect();
+                    let mut rank = SmallVec::from_slice(&b.rank()[1..]);
                     if rank.is_empty() {
                         rank.push(1);
                     }
-                    let count = ranks.len();
 
                     let rc: Rc<[u8]> = ranks
                         .iter()
@@ -346,16 +347,14 @@ pub(super) fn reciprocal(a: List, o: &Opts) -> Status<List> {
                                 .enumerate()
                                 .fold(0u8, |acc, (i, &b)| acc | ((b as u8) << (len - i)))
                         })
-                        .take(count)
                         .collect();
                     Ok(String(Array::new(rc, rank.len(), rank)))
                 }
                 9..=64 => {
-                    let mut rank: SmallVec<[usize; 2]> = b.rank().iter().skip(1).copied().collect();
+                    let mut rank = SmallVec::from_slice(&b.rank()[1..]);
                     if rank.is_empty() {
                         rank.push(1);
                     }
-                    let count = ranks.len();
 
                     let rc: Rc<[i64]> = ranks
                         .iter()
@@ -366,7 +365,6 @@ pub(super) fn reciprocal(a: List, o: &Opts) -> Status<List> {
                                 .enumerate()
                                 .fold(0i64, |acc, (i, &b)| acc | ((b as u8 as i64) << (len - i)))
                         })
-                        .take(count)
                         .collect();
                     Ok(Integers(Array::new(rc, rank.len(), rank)))
                 }
@@ -619,16 +617,26 @@ pub(super) fn rot(a: List, b: List, o: &Opts) -> Status<List> {
 pub(super) fn factorial(a: List, o: &Opts) -> Status<List> {
     match a {
         Integers(mut i) => {
-            for_0!(i; [n] = if *n < 0 {
-                return err!(NaN, "'!' on negative number.");
-            } else if *n == 0 { 1 } else { (1..=*n).product() });
+            for_0!(i; [n] = match *n {
+                ..0 => {
+                    hint::cold_path();
+                    return err!(NaN, "'!' on negative number.");
+                }
+                0 => 1,
+                n => (1..=n).product(),
+            });
             Ok(Integers(i))
         }
         Doubles(d) => {
             let mut i = d.cast_i64().unwrap();
-            for_0!(i; [n] = if *n < 0 {
-                return err!(NaN, "'!' on negative number.");
-            } else if *n == 0 { 1 } else { (1..=*n).product() });
+            for_0!(i; [n] = match *n {
+                ..0 => {
+                    hint::cold_path();
+                    return err!(NaN, "'!' on negative number.");
+                }
+                0 => 1,
+                n => (1..=n).product(),
+            });
             Ok(Integers(i))
         }
         a => {
@@ -636,14 +644,13 @@ pub(super) fn factorial(a: List, o: &Opts) -> Status<List> {
             iter_ints!(a, |it| unsafe {
                 Array::try_alloc_iter(
                     rank,
-                    it.map(|n| {
-                        if n < 0 {
+                    it.map(|n| match n {
+                        ..0 => {
+                            hint::cold_path();
                             err!(NaN, "'!' on negative number.")
-                        } else if n == 0 {
-                            Ok(1)
-                        } else {
-                            Ok((1..=n).product())
                         }
+                        0 => Ok(1),
+                        n => Ok((1..=n).product()),
                     }),
                 )
             }
@@ -670,6 +677,9 @@ pub(super) fn binom(a: Type, b: Type, o: &Opts) -> Status<Type> {
         let a = unsafe { a.to_map_unchecked() };
         let b = b.to_list()?;
 
+        // NOTE: currently `u'..'` needs to be boxed. There aren't flags for lists,
+        // so this is probably better behavior anyways, as there is no difference
+        // internally between `u'..'` and something like `~5`
         return match b {
             Boxes(mut b) => {
                 for_0!(b; [k] = {
@@ -690,10 +700,11 @@ pub(super) fn binom(a: Type, b: Type, o: &Opts) -> Status<Type> {
     match (a.to_list()?, b.to_list()?) {
         // Map
         (Boxes(a), Boxes(b)) => {
-            let mut map = crate::types::map::Map::new();
             if a.len() != b.len() {
+                hint::cold_path();
                 return err!(Domain, "'!' keys and values must match in length.");
             }
+            let mut map = Map::new();
             for (a, b) in a.list().iter().zip(b.list()) {
                 let key = a.unbox().as_list()?.as_str()?;
                 let value = b.unbox();
@@ -737,12 +748,12 @@ pub(crate) fn gradeup(a: List, o: &Opts) -> Status<List> {
         };
 
         let l = a.ranked(a.dims() - 1)?;
-        s.sort_by(|&i, &j| {
+        s.sort_by(|&i, &j| unsafe {
             check!(i >= 0 && j >= 0);
-            l[i as usize].cmp(&l[j as usize])
+            l.get_unchecked(i as usize).cmp(l.get_unchecked(j as usize))
         });
 
-        Ok(Array::from_vec(indices))
+        Ok(Array::new_1d(indices))
     })
 }
 
@@ -766,7 +777,7 @@ pub(super) fn floor(a: List, _: &Opts) -> Status<List> {
     }
 }
 
-// leftarrowdotd | -. | 0, 0 | Min
+// leftarrowdotd | <. | 0, 0 | Min
 pub(super) fn min(a: List, b: List, o: &Opts) -> Status<List> {
     if o.rd != [0, 0] {
         cold_path();
@@ -816,12 +827,12 @@ pub(crate) fn gradedown(a: List, o: &Opts) -> Status<List> {
         };
 
         let l = a.ranked(a.dims() - 1)?;
-        s.sort_by(|&i, &j| {
+        s.sort_by(|&i, &j| unsafe {
             check!(i >= 0 && j >= 0);
-            l[j as usize].cmp(&l[i as usize])
+            l.get_unchecked(j as usize).cmp(l.get_unchecked(i as usize))
         });
 
-        Ok(Array::from_vec(indices))
+        Ok(Array::new_1d(indices))
     })
 }
 
@@ -1019,7 +1030,7 @@ pub(super) fn dedup(a: List, o: &Opts) -> Status<List> {
         with_list!(a, |a| {
             let mut m = HashSet::new();
             let it = a.list().iter().copied().filter(|s| m.insert(*s)).collect::<Rc<_>>();
-            Ok(List::from(Array::new(it, 1, smallvec![m.len()])))
+            Ok(List::from(Array::new_1d(it)))
         })
     } else {
         with_list!(a, |a| {
@@ -1510,7 +1521,7 @@ pub(crate) fn find(a: List, b: List, o: &Opts) -> Status<List> {
             Ok(())
         })?;
 
-        let array = Integers(Array::new(idx, 1, smallvec![outer.len()]));
+        let array = Array::new_1d(idx);
         if outer.len() == 1 {
             return Ok(array)
         }
@@ -1584,7 +1595,7 @@ pub(crate) fn membership(a: List, b: List, o: &Opts) -> Status<List> {
                 }
                 Ok(())
             })?;
-            return Ok(Booleans(Array::new(rc, 1, smallvec![len])));
+            return Ok(Array::new_1d(rc));
         }
 
         let entries = a.ranked(a.dims() - 1)?;
@@ -1601,7 +1612,7 @@ pub(crate) fn membership(a: List, b: List, o: &Opts) -> Status<List> {
             }
             Ok(())
         })?;
-        Ok(Booleans(Array::new(rc, 1, smallvec![entries.len()])))
+        Ok(Array::new_1d(rc))
     })
 }
 
@@ -1655,7 +1666,7 @@ pub(crate) fn mold(a: List, _: &Opts) -> Status<List> {
                 .collect(),
             {
                 let len = flattened.len();
-                Ok(List::from(Array::new(flattened, 1, smallvec![len])))
+                Ok(Array::new_1d(flattened))
             }
         )
     } else {
@@ -1871,7 +1882,7 @@ pub(crate) fn enc(a: List, b: List, o: &Opts) -> Status<List> {
     }
 
     // FIXME: Remove inner application
-    maybe_apply!(o.rd != [1, 0], &o.a, a, b, o.rd, {
+    maybe_apply!(o.rd == [1, 0], &o.a, a, b, o.rd, {
         maybe_apply!(a.dims() == 1, &o.a, a, 1, {
             let digits: Vec<(usize, _)> = iter_floats!(a, |it| it.enumerate().rev().collect());
             let mut c = vec![ZERO; digits.len()];
@@ -1889,7 +1900,7 @@ pub(crate) fn enc(a: List, b: List, o: &Opts) -> Status<List> {
                         n = nxt;
                     }
                     v.extend(&c);
-                    c.clear();
+                    c.fill(ZERO);
                 });
                 Ok(())
             })?;
@@ -2068,7 +2079,7 @@ pub(crate) fn take(a: List, b: List, o: &Opts) -> Status<List> {
                         }
                         Ok(())
                     })?;
-                    return Ok(List::from(Array::new(v, 1, smallvec![size])));
+                    return Ok(Array::new_1d(v));
                 })
             }
         }
@@ -2157,7 +2168,7 @@ pub(crate) fn drop(a: List, b: List, o: &Opts) -> Status<List> {
         return Ok(b);
     }
     let nums = iter_ints!(a, |it| it.collect::<Vec<i64>>());
-    let mut rank: SmallVec<[usize; INLINE_SIZE]> = SmallVec::from_slice(b.rank());
+    let mut rank = SmallVec::from_slice(b.rank());
     let sizes = std::iter::once(1)
         .chain(rank.iter().scan(1, |acc, x| {
             *acc = *acc * *x;
@@ -2173,8 +2184,12 @@ pub(crate) fn drop(a: List, b: List, o: &Opts) -> Status<List> {
 
     let mut dropped: SmallVec<[i64; 3]> = smallvec![0i64; dims];
     for (i, n) in nums.iter().enumerate() {
-        dropped[i] = *n * (sizes[dims - i - 1] as i64);
-        rank[dims - i - 1] -= n.abs() as usize;
+        // SAFETY: Bounds are good, check them yourself. Too lazy to check asm and confirm
+        // compiler optimizes the checks away itself, thus this
+        unsafe {
+            *dropped.get_unchecked_mut(i) = *n * (*sizes.get_unchecked(dims - i - 1) as i64);
+            *rank.get_unchecked_mut(dims - i - 1) -= n.abs() as usize;
+        }
     }
 
     let size = rank.iter().product::<usize>();
@@ -2198,7 +2213,8 @@ pub(crate) fn drop(a: List, b: List, o: &Opts) -> Status<List> {
         }
     }
 
-    let mut indices: SmallVec<[(usize, usize); 2]> = smallvec![];
+    // 8 * 2 * 3 = 48 bytes on stack
+    let mut indices: SmallVec<[(usize, usize); 3]> = smallvec![];
     if ignore_last || dims < 2 {
         let last = *dropped.last().unwrap();
         let row_len = sizes[1];

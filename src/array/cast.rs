@@ -155,7 +155,7 @@ impl Castable for Array<OrderedFloat<f64>> {
     #[inline]
     fn cast_i64(mut self) -> Status<Array<i64>> {
         if Rc::get_mut(&mut self.dt.v).is_none() {
-            let rc: Rc<[i64]> = self.list().iter().map(|n| n.to_num()).collect::<Status<_>>()?;
+            let rc: Rc<[i64]> = self.list().iter().map(|n| n.to_num().unwrap()).collect();
             Ok(Array::new(rc, self.ds, self.rk))
         } else {
             let vals = Rc::get_mut(&mut self.dt.v).unwrap();
@@ -163,7 +163,8 @@ impl Castable for Array<OrderedFloat<f64>> {
             unsafe {
                 let nums: &mut [i64] = std::mem::transmute(vals);
                 for i in 0..nums.len() {
-                    nums[i] = std::mem::transmute::<i64, OrderedFloat<f64>>(nums[i]).to_num()?;
+                    nums[i] =
+                        std::mem::transmute::<i64, OrderedFloat<f64>>(nums[i]).to_num().unwrap();
                 }
                 Ok(Array::new(std::mem::transmute::<_, Rc<[i64]>>(self.dt.v), self.ds, self.rk))
             }

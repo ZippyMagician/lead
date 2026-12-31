@@ -16,7 +16,6 @@ use crate::utils::number::*;
 use crate::utils::{Arena, escape_str, generate_block, generate_callable};
 
 use rustc_hash::FxHashMap;
-use smallvec::smallvec;
 
 #[derive(Clone)]
 #[repr(C, u8)]
@@ -592,7 +591,7 @@ impl<'a> Parser<'a> {
             Ok(Node::Type(lstr!(escaped)))
         } else {
             Ok(Node::Type(
-                Array::<Boxed>::from_vec(
+                Array::<Boxed>::new_1d(
                     self.buf
                         .drain(..)
                         .map(|s| {
@@ -619,21 +618,16 @@ impl<'a> Parser<'a> {
             let escaped = escape_str(x);
 
             let rc: Rc<[i64]> = escaped.chars().map(|c| c as i64).collect();
-            let len = rc.len();
-            Ok(Node::Type(Type::List(List::Integers(Array::new(rc, 1, smallvec![len])))))
+            Ok(Node::Type(Type::List(Array::new_1d(rc))))
         } else {
             Ok(Node::Type(
-                Array::<Boxed>::from_vec(
+                Array::<Boxed>::new_1d(
                     self.buf
                         .drain(..)
                         .map(|s| {
                             let escaped = escape_str(s);
                             let rc: Rc<[i64]> = escaped.chars().map(|c| c as i64).collect();
-                            let len = rc.len();
-                            scalar::boxed(
-                                &self.arena,
-                                List::Integers(Array::new(rc, 1, smallvec![len])),
-                            )
+                            scalar::boxed(&self.arena, Array::new_1d(rc))
                         })
                         .collect::<Status<std::rc::Rc<[Boxed]>>>()?,
                 )

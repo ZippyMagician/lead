@@ -14,8 +14,6 @@ use crate::utils::list::iter_ints;
 use crate::utils::symbols::{build_rc, for_0};
 use crate::utils::{Arena, is_instant};
 
-use smallvec::smallvec;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Operator {
@@ -370,7 +368,7 @@ pub(crate) fn repeat_until(l: Type, r: Type, _: &Arena, _: &Scope) -> Status<Fun
                     }
                     Ok(())
                 })?;
-                Ok(Type::List(List::Boxes(Array::new(v, 1, smallvec![counts.len()]))))
+                Ok(Type::List(Array::new_1d(v)))
             } else {
                 let f = if o.rm != 99 {
                     applied = f.apply_rm(o.rm);
@@ -388,7 +386,7 @@ pub(crate) fn repeat_until(l: Type, r: Type, _: &Arena, _: &Scope) -> Status<Fun
                     }
                     Ok(())
                 })?;
-                Ok(Type::List(List::Boxes(Array::new(v, 1, smallvec![counts.len()]))))
+                Ok(Type::List(Array::new_1d(v)))
             }
         }))
     } else if r.is_function() {

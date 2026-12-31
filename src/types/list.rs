@@ -617,8 +617,9 @@ impl<T: Scalar> Array<T> {
         Self { dt: Default::default(), ds: 0, rk: smallvec![] }
     }
 
+    // NOTE: These probably shouldn't wrap Array<T> automatically, but oh well
     #[inline]
-    pub fn from_vec(data: Rc<[T]>) -> List {
+    pub fn new_1d(data: Rc<[T]>) -> List {
         let size = data.len();
         T::wrap(Self { dt: data.into(), ds: 1, rk: smallvec![size] })
     }

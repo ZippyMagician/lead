@@ -16,7 +16,8 @@ pub(crate) fn concat<T: Scalar>(a: Array<T>, b: Array<T>, o: &Opts) -> Status<Ar
                 v.extend(b.list());
                 Ok(())
             })?;
-            return Ok(Array::new(v, 1, smallvec![a.len() + b.len()]));
+            let len = v.len();
+            return Ok(Array::new(v, 1, smallvec![len]));
         } else if b.dims() < 2 {
             let mut rank = SmallVec::from(a.rank());
             rank[0] += b.len();
