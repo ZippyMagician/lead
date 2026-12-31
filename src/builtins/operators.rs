@@ -481,7 +481,7 @@ pub(crate) fn wrapped(f: Type, a: &Arena, s: &Scope) -> Status<Function> {
                     let value = map.get(str::from_utf8(s.list())?)?;
                     Ok(Type::List(Array::scalar(scalar::boxed_t(o.a, value.clone())?)))
                 }
-                _ => err!(Domain, "'!' invalid type of list, expected [`X]."),
+                _ => err!(Domain, "'$.' invalid type of list, expected [`X]."),
             };
         })),
         _ => err!(Internal, "TODO(?): More functionality for '$.'."),

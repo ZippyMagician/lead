@@ -176,9 +176,10 @@ impl Exec {
                     let t = self.exec_function(&op, line, &mut i)?;
                     self.store(t);
                 }
-                Assign { head, body } => self.exec_assignment(
+                Assign { head, body, global } => self.exec_assignment(
                     head,
                     body,
+                    *global,
                     i > 0 && !utils::is_instant(&line[i - 1], &self.scope),
                 )?,
                 If { cond, body, otherwise } => {
@@ -261,9 +262,9 @@ impl Exec {
             Type(t) => Ok(t.clone()),
             Literal(l) => self.scope.borrow().get(l),
             LiteralInternal(s) => self.scope.borrow().internals.borrow().get(s).cloned(),
-            Assign { head, body } => {
+            Assign { head, body, global } => {
                 let list = self.exec_instant_slice(body)?;
-                self.exec_instant_assignment(head, list.clone())?;
+                self.exec_instant_assignment(head, list.clone(), *global)?;
                 Ok(list)
             }
             Group(body) if body.is_empty() => Ok(List::empty().into()),
@@ -312,19 +313,35 @@ impl Exec {
         }
     }
 
-    fn exec_instant_assignment<'a>(&mut self, acc: &Assignment<'a>, list: Type) -> Status {
+    fn exec_instant_assignment<'a>(
+        &mut self, acc: &Assignment<'a>, list: Type, is_global: bool,
+    ) -> Status {
         if let Assignment::Literal(head) = &acc {
-            self.scope.borrow_mut().set(head, list);
+            self.scope.borrow_mut().set_g(head, list, is_global);
             Ok(())
         } else if let Assignment::Accessor(AccessorHead::Literal(head), body) = &acc {
             let mut sc = self.scope.borrow_mut();
-            let m = sc.get_mut(head)?.as_map_mut()?;
-            let last = if body.len() == 1 {
-                m
+            if is_global {
+                sc.with_mut(head, |m| {
+                    let m = m.as_map_mut()?;
+                    let last = if body.len() == 1 {
+                        m
+                    } else {
+                        m.get_into_mut(&body[0], &body[1..body.len() - 1])?.as_map_mut()?
+                    };
+                    last.insert(body.last().unwrap(), list);
+                    Ok::<(), Error>(())
+                })
+                .ok_or_else(|| err!(Scope, format!("Literal '{head}' not found."); ?))??;
             } else {
-                m.get_into_mut(&body[0], &body[1..body.len() - 1])?.as_map_mut()?
-            };
-            last.insert(body.last().unwrap(), list);
+                let m = sc.get_mut(head)?.as_map_mut()?;
+                let last = if body.len() == 1 {
+                    m
+                } else {
+                    m.get_into_mut(&body[0], &body[1..body.len() - 1])?.as_map_mut()?
+                };
+                last.insert(body.last().unwrap(), list);
+            }
             Ok(())
         } else if let Assignment::Internal(head) = &acc {
             let sc = self.scope.borrow_mut();
@@ -342,7 +359,7 @@ impl Exec {
                 }
 
                 let t = map.get(name).cloned()?;
-                sc.set(name, t);
+                sc.set_g(name, t, is_global);
             }
             Ok(())
         } else if let Assignment::Destruct(names) = &acc {
@@ -386,7 +403,7 @@ impl Exec {
                     } else {
                         list.sliced(i, i + 1, &[1])
                     };
-                    sc.set_instant(name, l);
+                    sc.set_g(name, Type::List(l), is_global);
                     i += 1;
                 }
                 return Ok(());
@@ -404,12 +421,12 @@ impl Exec {
                         s.push(lead - j);
                     }
                     let rest = list.sliced(i, list.len(), &s);
-                    sc.set_instant(name, rest);
+                    sc.set_g(name, Type::List(rest), is_global);
                     break;
                 }
 
                 let slice = list.sliced(i, i + lead, leading);
-                sc.set_instant(name, slice);
+                sc.set_g(name, Type::List(slice), is_global);
                 i += lead;
             }
 
@@ -745,11 +762,12 @@ impl Exec {
 
     #[inline]
     fn exec_assignment<'a>(
-        &mut self, head: &Assignment<'a>, body: &[Node<'a>], preserve_instant: bool,
+        &mut self, head: &Assignment<'a>, body: &[Node<'a>], is_global: bool,
+        preserve_instant: bool,
     ) -> Status {
         if utils::is_instant_slice(body, &self.scope) {
             let list = self.exec_instant_slice(body)?;
-            self.exec_instant_assignment(head, list.clone())?;
+            self.exec_instant_assignment(head, list.clone(), is_global)?;
             if preserve_instant {
                 // Preserves when used
                 // Already errors above, no need to use `self.store` here
@@ -758,16 +776,29 @@ impl Exec {
         } else {
             let res = self.exec_train(body)?;
             if let Assignment::Literal(head) = head {
-                self.scope.borrow_mut().set_function(head, res);
+                self.scope.borrow_mut().set_g(head, Type::Function(res), is_global);
             } else if let Assignment::Accessor(AccessorHead::Literal(head), body) = head {
                 let mut sc = self.scope.borrow_mut();
-                let m = sc.get_mut(head)?.as_map_mut()?;
-                let last = if body.len() == 1 {
-                    m
+                if is_global {
+                    sc.with_mut(head, |m| {
+                        let m = m.as_map_mut()?;
+                        let last = if body.len() == 1 {
+                            m
+                        } else {
+                            m.get_into_mut(&body[0], &body[1..body.len() - 1])?.as_map_mut()?
+                        };
+                        last.insert_function(body.last().unwrap(), res)
+                    })
+                    .ok_or_else(|| err!(Scope, format!("Literal '{head}' not found."); ?))??;
                 } else {
-                    m.get_into_mut(&body[0], &body[1..body.len() - 1])?.as_map_mut()?
-                };
-                last.insert_function(body.last().unwrap(), res)?;
+                    let m = sc.get_mut(head)?.as_map_mut()?;
+                    let last = if body.len() == 1 {
+                        m
+                    } else {
+                        m.get_into_mut(&body[0], &body[1..body.len() - 1])?.as_map_mut()?
+                    };
+                    last.insert_function(body.last().unwrap(), res)?;
+                }
             } else if let Assignment::Internal(head) = head {
                 let sc = self.scope.borrow_mut();
                 let mut it = sc.internals.borrow_mut();

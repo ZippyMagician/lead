@@ -83,10 +83,18 @@ impl ScopeInternal {
         }
     }
 
+    #[inline]
     pub fn with<R>(&self, name: &str, f: impl FnOnce(&Type) -> R) -> Option<R> {
         match self.env.get(name) {
             Some(t) => Some(f(t)),
             None => self.parent.as_ref()?.borrow().with(name, f),
+        }
+    }
+
+    pub fn with_mut<R>(&mut self, name: &str, f: impl FnOnce(&mut Type) -> R) -> Option<R> {
+        match self.parent.as_ref() {
+            Some(p) => p.borrow_mut().with_mut(name, f),
+            None => self.env.get_mut(name).map(|p| f(p)),
         }
     }
 
@@ -98,18 +106,34 @@ impl ScopeInternal {
         }
     }
 
+    #[inline]
     pub fn get_mut(&mut self, name: &str) -> Status<&mut Type> {
         self.env
             .get_mut(name)
             .ok_or_else(|| err!(Scope, format!("Could not find {name:?} in scope."); ?))
     }
 
+    #[inline]
     pub fn set(&mut self, name: &str, t: Type) {
         if self.mutate_parent {
             let mut parent = self.parent.as_ref().unwrap().borrow_mut();
             if parent.has(name) {
                 parent.set(name, t);
                 return;
+            }
+        }
+
+        self.env.insert(mstat(name), t);
+    }
+
+    pub fn set_g(&mut self, name: &str, t: Type, global: bool) {
+        if global || self.mutate_parent {
+            match self.parent.as_ref() {
+                Some(p) => {
+                    p.borrow_mut().set_g(name, t, global);
+                    return;
+                }
+                _ => {}
             }
         }
 

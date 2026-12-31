@@ -178,7 +178,7 @@ pub(crate) fn parse<'a>(src: &'a str, toks: &'a [(TokenTag, &'a str)]) -> Vec<To
                 }
             }
             TokenTag::CloseBracket => Tag::Symbol,
-            TokenTag::Colon => Tag::Colon,
+            TokenTag::Colon | TokenTag::Colons => Tag::Colon,
             TokenTag::Dot => Tag::Dot,
             _ => Tag::Ctrl,
         };

@@ -189,8 +189,9 @@ In maps, this assigns a value to a key
 ```
 In general, this is assignment
 ```
-    x: 4
+    x :  4   -- scoped assignment
     x
+    x :: 4   -- global assignment
 4
 ```
 Preceeding a train, shifts to partial application
@@ -243,7 +244,7 @@ Partial trains, of course, support constants within them too.
 |   `\|`   | Bool NOT   |   0  | Residue / Bool OR|   |  0 0  |(dyad): args swapped|
 |   `\|:`  |   Descend  |   0  |     Axes     | 1 99  |(dyad): reorder axes based on indices|
 |   `\|.`  |   Reverse  |  99  |    Rotate    | 0 99  |       |
-|  ```!``` |  Factorial |   0  |Binomial / \`X: Map / \`: Find / Join|0 0|Construct map from key/values, find keys in map, join 2 maps|
+|  ```!``` |  Factorial |   0  |Binomial / \`X: Map / \`: Find / Join / \`C: Format|0 0|Construct map from key/values, find keys in map, join 2 maps, format string|
 |  ```<``` |    Box     |  99  |   Less Than  |  0 0  |       |
 | ```<:``` |  Grade Up  |  99  |      LTE     |  0 0  |e.g.: `(-:]+/&~<:~&:floor 0 _1-:&+#)` finds median|
 | ```<.``` |    Floor   |   0  |      Min     |  0 0  |See notes of `>.`|
@@ -269,6 +270,41 @@ Partial trains, of course, support constants within them too.
 |  ```{``` |    Inc     |   0  |      Take    |  1 99 |Uses scalar fill char for out of bounds|
 |  ```}``` |    Dec     |   0  |      Drop    |  1 99 |Drops from leading axis descending, negative starts from back|
 
+#### `!`
+Binomial is only really useful for integers and floats, so there are quite a few overloads here
+- Map (`X`)
+```
+    map: `a`b ! `aardvark`binary
+    map.a
+aardvark
+    map.b
+binary
+```
+- Format (`C` / \[`C` *or* `X`])
+```
+    '%--%' ! `hello`world
+hello--world
+    '%\%' ! 1 2 3
+1 2 3%
+```
+- Binomial (`I` / `F` / `B`) 
+> Note: will probably overload `B` at some point
+```
+    4 ! 10
+240
+```
+- Find (`:`)
+```
+    [:]{a:1 2 3;b:4} ! `a
+1 2 3
+```
+- Join (`:`)
+```
+    map: [:]{a:1} ! [:]{b:2}
+    ;, map
+ab
+```
+
 ## Binders
 |  Binder |   Usage   | Monadic | Rank | Dyadic | Rank |        Notes       |
 |:-------:|:---------:|:-------:|:----:|:------:|:----:|:------------------:|
@@ -284,7 +320,7 @@ Partial trains, of course, support constants within them too.
 | ```".```|```u".v```/```u".n```| Repeat/Until| 99 | Repeat/Until | 99, 99| Dyadic until described below |
 | ```$.```|```M$.```/```F$.```/```S$.```| Wrapped| 99 | Wrapped | 99|\`: : alt. of `!` map indexing. \`C: arbitrary execution, yields function. \`{}: yields callable function from `Type`. |
 
-##### Monad vs. Dyad ```u".v```
+#### Monad vs. Dyad ```u".v```
 For instance, in the case of:
 ```
 (2*)".(8<) 2

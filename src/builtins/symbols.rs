@@ -659,7 +659,7 @@ pub(super) fn factorial(a: List, o: &Opts) -> Status<List> {
     }
 }
 
-// exclamationd | ! | 0, 0 | Binomial / Join / Find / Map
+// exclamationd | ! | 0, 0 | Binomial / Join / Find / Map / Format
 pub(super) fn binom(a: Type, b: Type, o: &Opts) -> Status<Type> {
     // Join
     if a.is_map() && b.is_map() {
@@ -712,9 +712,16 @@ pub(super) fn binom(a: Type, b: Type, o: &Opts) -> Status<Type> {
             }
             Ok(Type::Map(map))
         }
+        (String(a), String(b)) => manip::format_string(a, Ok(b)).map(|a| Type::List(String(a))),
+        (String(a), Boxes(b)) => manip::format_string(a, Err(b)).map(|a| Type::List(String(a))),
         // Binomial
-        (a, b) => maybe_apply!([scalar] o, a, b, binom::generic_op(a, b)).map(Type::List),
+        (a, b) => binomial(a, b, o).map(Type::List),
     }
+}
+
+#[inline(never)]
+fn binomial(a: List, b: List, o: &Opts) -> Status<List> {
+    maybe_apply!([scalar] o, a, b, binom::generic_op(a, b))
 }
 
 // leftarrowm | < | 99 | Box

@@ -23,6 +23,8 @@ pub enum TokenTag {
     Operator,
     /// `:`
     Colon,
+    /// `::`
+    Colons,
     /// `.`
     Dot,
     /// `{{`
@@ -124,6 +126,9 @@ impl<'a> Lexer<'a> {
 
     fn maybe_builtin(&mut self, chr: char, start: usize) -> Status<Token<'a>> {
         match chr {
+            ':' if self.next_if(|c| c == ':').is_some() => {
+                tok!(Colons, &self.input[start..start + 2])
+            }
             ':' => tok!(Colon, &self.input[start..start + 1]),
             '\'' => self.consume_string(TokenTag::String, start),
             '`' => self.maybe_word(start),

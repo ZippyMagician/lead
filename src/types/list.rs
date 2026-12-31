@@ -235,19 +235,8 @@ impl List {
     #[inline]
     pub fn as_str<'a>(&'a self) -> Status<Cow<'a, str>> {
         match &self {
-            Self::String(c) => match str::from_utf8(c.list()) {
-                Ok(ok) => Ok(Cow::Borrowed(ok)),
-                _ => err!(Value, "Invalid UTF-8 string."),
-            },
-            Self::Integers(i) => match i
-                .list()
-                .iter()
-                .map(|&i| (0 <= i && i <= u32::MAX as i64).then(|| char::from_u32(i as u32)).flatten())
-                .collect::<Option<String>>()
-            {
-                Some(s) => Ok(Cow::Owned(s)),
-                _ => err!(Value, "Invalid unicode graphemes."),
-            },
+            Self::String(c) => c.as_str(),
+            Self::Integers(i) => i.as_str(),
             _ => err!(Value, "List not a valid string."),
         }
     }
@@ -885,6 +874,31 @@ impl<T: Scalar> Array<T> {
                     s: 0,
                 };
             }
+        }
+    }
+}
+
+impl Array<u8> {
+    #[inline]
+    pub fn as_str<'a>(&'a self) -> Status<Cow<'a, str>> {
+        match str::from_utf8(self.list()) {
+            Ok(ok) => Ok(Cow::Borrowed(ok)),
+            _ => err!(Value, "Invalid UTF-8 string."),
+        }
+    }
+}
+
+impl Array<i64> {
+    #[inline]
+    pub fn as_str<'a>(&'a self) -> Status<Cow<'a, str>> {
+        match self
+            .list()
+            .iter()
+            .map(|&i| (0 <= i && i <= u32::MAX as i64).then(|| char::from_u32(i as u32)).flatten())
+            .collect::<Option<String>>()
+        {
+            Some(s) => Ok(Cow::Owned(s)),
+            _ => err!(Value, "Invalid unicode graphemes."),
         }
     }
 }

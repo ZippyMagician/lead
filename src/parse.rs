@@ -75,6 +75,7 @@ pub enum Node<'a> {
     Colon,
     /// Assignment
     Assign {
+        global: bool,
         head: Assignment<'a>,
         body: Vec<Node<'a>>,
     },
@@ -226,7 +227,8 @@ impl<'a> Parser<'a> {
             OpenBracket => self.maybe_tag(t.1),
             OpenParen => self.consume_group(),
             OpenCurly => self.consume_block(TokenTag::CloseCurly),
-            Colon => self.maybe_assign(),
+            Colon => self.maybe_assign(false),
+            Colons => self.maybe_assign(true),
             EOF => return None,
             _ => err!(Syntax, format!("Unexpected token {:?}.", t.1)),
         })
@@ -308,8 +310,8 @@ impl<'a> Parser<'a> {
             }
         }
 
-        let trailing_colon =
-            self.i < self.orig.len() - 1 && self.orig[self.i + 1].0 == TokenTag::Colon;
+        let trailing_colon = self.i < self.orig.len() - 1
+            && matches!(self.orig[self.i + 1].0, TokenTag::Colon | TokenTag::Colons);
         if !valid || !trailing_colon {
             // invalid
             self.i = start;
@@ -322,24 +324,30 @@ impl<'a> Parser<'a> {
                 self.tokens.next();
             }
             let assign = Assignment::Destruct(self.buf.drain(..).collect());
-            self.consume_assign_generic(assign)
+            self.consume_assign_generic(assign, self.orig[self.i - 1].0 == TokenTag::Colons)
         }
     }
 
-    fn maybe_assign(&mut self) -> Status<Node<'a>> {
+    fn maybe_assign(&mut self, is_global: bool) -> Status<Node<'a>> {
         if self.nodes.is_empty() {
-            return Ok(Node::Colon);
+            return match is_global {
+                false => Ok(Node::Colon),
+                true => {
+                    std::hint::cold_path();
+                    err!(Syntax, "Invalid use of '::' token.")
+                }
+            };
         }
 
         let top = unsafe { self.nodes.pop().unwrap_unchecked() };
         match top {
-            Node::Literal(s) => self.consume_assign(s, false),
-            Node::LiteralInternal(s) => self.consume_assign(s, true),
+            Node::Literal(s) => self.consume_assign(s, false, is_global),
+            Node::LiteralInternal(s) => self.consume_assign(s, true, is_global),
             Node::Tag(_) | Node::Function(_) | Node::If { .. } | Node::Line | Node::Colon => {
                 err!(Syntax, "Invalid use of colon")
             }
             Node::Accessor(head, body) => {
-                self.consume_assign_generic(Assignment::Accessor(head, body))
+                self.consume_assign_generic(Assignment::Accessor(head, body), is_global)
             }
             //Node::MonadicOp(OpHead::Assigned(a)) => self.consume_assign_generic(a),
             //Node::DyadicOp(OpHead::Assigned(a)) => self.consume_assign_generic(a),
@@ -670,7 +678,9 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn consume_assign(&mut self, head: &'a str, is_internal: bool) -> Status<Node<'a>> {
+    fn consume_assign(
+        &mut self, head: &'a str, is_internal: bool, is_global: bool,
+    ) -> Status<Node<'a>> {
         let mut body = self.consume_upto_tag(TokenTag::Newline)?;
 
         if !is_internal && let [Node::Type(Type::Map(m))] = body.as_slice() {
@@ -696,12 +706,15 @@ impl<'a> Parser<'a> {
             self.ops_store.insert(if is_internal { OpKey::Int(head) } else { OpKey::Lit(head) }, 0);
         }
         Ok(Node::Assign {
+            global: is_global,
             head: if is_internal { Assignment::Internal(head) } else { Assignment::Literal(head) },
             body,
         })
     }
 
-    fn consume_assign_generic(&mut self, head: Assignment<'a>) -> Status<Node<'a>> {
+    fn consume_assign_generic(
+        &mut self, head: Assignment<'a>, is_global: bool,
+    ) -> Status<Node<'a>> {
         let mut body = self.consume_upto_tag(TokenTag::Newline)?;
 
         if !matches!(head, Assignment::Destruct(_)) {
@@ -762,7 +775,7 @@ impl<'a> Parser<'a> {
                 }
             }
         }
-        Ok(Node::Assign { head, body })
+        Ok(Node::Assign { global: is_global, head, body })
     }
 
     fn consume_if(&mut self, mut cond: Node<'a>) -> Status<Node<'a>> {
@@ -1100,8 +1113,11 @@ impl<'a> Debug for Node<'a> {
             Node::If { cond, body, otherwise } => {
                 write!(f, "IF({cond:?}){{{{{body:?}}}}}ELSE{{{{{otherwise:?}}}}}")
             }
-            Node::Assign { head, body } => {
-                write!(f, "{head} : {body:?}",)
+            Node::Assign { head, body, global: false } => {
+                write!(f, "{head} : {body:?}")
+            }
+            Node::Assign { head, body, global: true } => {
+                write!(f, "{head} :: {body:?}")
             }
             Node::Map(keys) => write!(f, "Map({keys:?})"),
             Node::Accessor(head, body) => {
@@ -1167,8 +1183,15 @@ impl<'a> fmt::Display for Node<'a> {
                 }
                 Ok(())
             }
-            Node::Assign { head, body } => {
+            Node::Assign { head, body, global: false } => {
                 write!(f, "{head} : ")?;
+                for n in body {
+                    write!(f, "{n}")?;
+                }
+                Ok(())
+            }
+            Node::Assign { head, body, global: true } => {
+                write!(f, "{head} :: ")?;
                 for n in body {
                     write!(f, "{n}")?;
                 }

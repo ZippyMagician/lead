@@ -1,6 +1,8 @@
+use std::rc::Rc;
+
 use crate::function::Opts;
 use crate::types::list::{Array, INLINE_SIZE};
-use crate::types::scalar::Scalar;
+use crate::types::scalar::{Boxed, Scalar};
 
 use crate::utils::error::{Status, err};
 use crate::utils::symbols::*;
@@ -187,4 +189,36 @@ pub(crate) fn table<T: Scalar>(a: Array<T>, b: Array<T>) -> Status<Array<T>> {
         Ok(())
     })?;
     Ok(Array::new(v, dims, rank))
+}
+
+#[inline(never)]
+pub(crate) fn format_string(
+    fmt: Array<u8>, words: Result<Array<u8>, Array<Boxed>>,
+) -> Status<Array<u8>> {
+    let mut words = match words {
+        Ok(word) => vec![word.as_str()?.to_string()],
+        Err(words) => words.list().iter().rev().map(|n| n.unbox().to_string()).collect(),
+    };
+
+    let mut build = String::new();
+    let fmt = fmt.as_str()?;
+    let mut chars = fmt.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' if chars.next_if(|c| *c == '%').is_some() => {
+                build.push('%');
+            }
+            '%' => {
+                build.push_str(
+                    words
+                        .pop()
+                        .ok_or_else(|| err!(Domain, "'!' too few values to format."; ?))?
+                        .as_str(),
+                );
+            }
+            c => build.push(c),
+        }
+    }
+
+    Ok(Array::new(build.bytes().collect::<Rc<[u8]>>(), 1, smallvec![build.len()]))
 }
