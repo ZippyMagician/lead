@@ -1,6 +1,7 @@
 use std::rc::Rc;
 
 use crate::function::{Callable, Function, Rank, function};
+use crate::lex::{Tag, Token};
 use crate::parse::{AccessorHead, Assignment, Node, OpHead};
 use crate::scope::Scope;
 use crate::types::Type;
@@ -352,6 +353,18 @@ impl Exec {
         {
             let mut sc = self.scope.borrow_mut();
             let map = unsafe { list.to_map_unchecked() };
+
+            // ```
+            // [:] :: []import '..'
+            // ```
+            // assigns each key to global scope
+            if names.is_empty() {
+                std::hint::cold_path();
+                for (key, value) in map.internal {
+                    sc.set_g(key, value, is_global);
+                }
+                return Ok(());
+            }
 
             for name in names {
                 if *name == "" {
@@ -827,16 +840,12 @@ impl Exec {
     }
 
     #[inline]
-    fn exec_tag<'a>(
-        &mut self, tag: &crate::lex::Token<'a>, _line: &[Node<'a>], _i: &mut usize,
-    ) -> Status {
-        use crate::lex::TokenTag;
-
+    fn exec_tag<'a>(&mut self, tag: &Token<'a>, _line: &[Node<'a>], _i: &mut usize) -> Status {
         match tag {
             // Silent
-            (TokenTag::Symbol, "~") => self.right = None,
+            Token(Tag::Symbol, "~") => self.right = None,
             // Get type
-            (TokenTag::Symbol, "?") => {
+            Token(Tag::Symbol, "?") => {
                 let right = self
                     .right
                     .take()
@@ -850,7 +859,7 @@ impl Exec {
                     self.right = Some(right.get_type().into())
                 }
             }
-            (TokenTag::Symbol, ">") => {
+            Token(Tag::Symbol, ">") => {
                 let right = self
                     .right
                     .take()
@@ -867,7 +876,7 @@ impl Exec {
                 // Can treat a stolen function as an actual function
                 self.right = Some(obj);
             }
-            (TokenTag::String, s) if s.len() == 1 => {
+            Token(Tag::String, s) if s.len() == 1 => {
                 let right = self
                     .right
                     .take()

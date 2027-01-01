@@ -6,7 +6,7 @@ use std::slice::Iter;
 use crate::builtins::operators::{self, Operator};
 use crate::builtins::symbols;
 use crate::function::{Callable, Function};
-use crate::lex::{Token, TokenTag};
+use crate::lex::{Tag, Token};
 use crate::scope::{OPS_DEFINED, Scope, ScopeInternal, mstat};
 use crate::types::Type;
 use crate::types::list::{Array, List, lstr};
@@ -118,7 +118,7 @@ pub struct Parser<'a> {
     buf: Vec<&'a str>,
     buf2: Vec<Node<'a>>,
     i: usize,
-    upto_store: Vec<TokenTag>,
+    upto_store: Vec<Tag>,
     ops_store: FxHashMap<OpKey<'a>, u8>,
     ops: u8,
     arena: Arena,
@@ -180,7 +180,7 @@ impl<'a> Parser<'a> {
     }
 
     pub fn consume_node(&mut self, t: &'a Token<'a>) -> Option<Status<Node<'a>>> {
-        use TokenTag::*;
+        use Tag::*;
 
         Some(match t.0 {
             Number | Float | Radix => self.consume_primitive_num(t),
@@ -226,7 +226,7 @@ impl<'a> Parser<'a> {
             Newline | CloseParen | Tab => Ok(Node::Line),
             OpenBracket => self.maybe_tag(t.1),
             OpenParen => self.consume_group(),
-            OpenCurly => self.consume_block(TokenTag::CloseCurly),
+            OpenCurly => self.consume_block(Tag::CloseCurly),
             Colon => self.maybe_assign(false),
             Colons => self.maybe_assign(true),
             EOF => return None,
@@ -239,20 +239,22 @@ impl<'a> Parser<'a> {
 
         // A bit of a hack, but whatever
         if let Some(next) = self.tokens.peek().copied()
-            && next.0 != TokenTag::CloseParen
-            && next.0 != TokenTag::CloseCurly
+            && next.0 != Tag::CloseParen
+            && next.0 != Tag::CloseCurly
         {
             match next {
-                (TokenTag::CloseBracket, end)
+                Token(Tag::CloseBracket, end)
                     if end.as_ptr().addr() - start.as_ptr().addr() == 1 =>
                 {
                     let _ = self.tokens.next();
                     self.i += 1;
                     self.consume_internal()
                 }
-                (TokenTag::Newline, _) => Ok(Node::Function(sym)),
-                (t, tag) => {
-                    if matches!(self.orig.get(self.i + 1), Some((TokenTag::CloseBracket, _))) {
+                Token(Tag::Newline, _) => Ok(Node::Function(sym)),
+                Token(t, tag) if tag.as_ptr().addr() - start.as_ptr().addr() == 1 => {
+                    if let Some(Token(Tag::CloseBracket, end)) = self.orig.get(self.i + 1)
+                        && end.as_ptr().addr() - tag.as_ptr().addr() == 1
+                    {
                         let _ = self.tokens.next();
                         let _ = self.tokens.next();
                         self.i += 2;
@@ -261,18 +263,20 @@ impl<'a> Parser<'a> {
                         Ok(Node::Function(sym))
                     }
                 }
+                _ => Ok(Node::Function(sym)),
             }
         } else {
             Ok(Node::Function(sym))
         }
     }
 
+    // NOTE: There might be a bug still in here, TODO: Check
     fn maybe_assign_destruct(&mut self) -> Status<Node<'a>> {
         let sym = symbols::Symbol::get_symbol("[").unwrap().getfn();
         let start = self.i;
-        if let (TokenTag::Literal, n) = &self.orig[self.i] {
+        if let Token(Tag::Literal, n) = &self.orig[self.i] {
             self.buf.push(*n);
-        } else if TokenTag::Colon == self.orig[self.i].0 {
+        } else if matches!(self.orig[self.i].0, Tag::Colon | Tag::Colons) {
             self.buf.push("");
             self.i -= 1; // hack
         } else {
@@ -281,18 +285,23 @@ impl<'a> Parser<'a> {
 
         let mut valid = true;
         while self.i < self.orig.len() - 2 {
-            if self.orig[self.i + 1].0 == TokenTag::Colon {
+            let head = &self.orig[self.i + 1];
+            if head.0 == Tag::Colon || head.0 == Tag::Colons {
+                if head.0 == Tag::Colons {
+                    self.buf.push("");
+                }
+
                 match &self.orig[self.i + 2] {
-                    (TokenTag::Literal, n) => {
+                    Token(Tag::Literal, n) => {
                         self.i += 2;
                         self.buf.push(*n);
                     }
-                    (TokenTag::CloseBracket, _) => {
+                    Token(Tag::CloseBracket, _) => {
                         self.i += 2;
                         self.buf.push("");
                         break;
                     }
-                    (TokenTag::Colon, _) => {
+                    Token(Tag::Colon | Tag::Colons, _) => {
                         self.i += 1;
                         self.buf.push("");
                     }
@@ -301,7 +310,7 @@ impl<'a> Parser<'a> {
                         break;
                     }
                 }
-            } else if self.orig[self.i + 1].0 == TokenTag::CloseBracket {
+            } else if head.0 == Tag::CloseBracket {
                 self.i += 1;
                 break;
             } else {
@@ -311,7 +320,7 @@ impl<'a> Parser<'a> {
         }
 
         let trailing_colon = self.i < self.orig.len() - 1
-            && matches!(self.orig[self.i + 1].0, TokenTag::Colon | TokenTag::Colons);
+            && matches!(self.orig[self.i + 1].0, Tag::Colon | Tag::Colons);
         if !valid || !trailing_colon {
             // invalid
             self.i = start;
@@ -324,7 +333,7 @@ impl<'a> Parser<'a> {
                 self.tokens.next();
             }
             let assign = Assignment::Destruct(self.buf.drain(..).collect());
-            self.consume_assign_generic(assign, self.orig[self.i - 1].0 == TokenTag::Colons)
+            self.consume_assign_generic(assign, self.orig[self.i - 1].0 == Tag::Colons)
         }
     }
 
@@ -357,9 +366,9 @@ impl<'a> Parser<'a> {
 
     fn maybe_accessor(&mut self, head: AccessorHead<'a>) -> Status<Node<'a>> {
         // TODO: Support variadic accessing?
-        while self.next_if(TokenTag::Dot).is_some() {
+        while self.next_if(Tag::Dot).is_some() {
             self.i += 1;
-            let Some(&(_, lit)) = self.next_if(TokenTag::Literal) else {
+            let Some(Token(_, lit)) = self.next_if(Tag::Literal) else {
                 return err!(Syntax, "Empty accessor");
             };
             self.i += 1;
@@ -387,7 +396,7 @@ impl<'a> Parser<'a> {
                 self.ops |= 3;
                 Ok(Node::BlockOpR)
             }
-            node if matches!(self.tokens.peek(), Some((TokenTag::Colon, _))) => Ok(node), // Assign
+            node if matches!(self.tokens.peek(), Some(Token(Tag::Colon, _))) => Ok(node), // Assign
             Node::Literal(l) => match self.op_arity(l) {
                 Some(1) => self.monadic_op(OpHead::Assigned(Assignment::Literal(l))),
                 Some(2) => self.dyadic_op(OpHead::Assigned(Assignment::Literal(l))),
@@ -415,15 +424,14 @@ impl<'a> Parser<'a> {
     }
 
     fn consume_primitive_num(&mut self, s: &'a Token<'a>) -> Status<Node<'a>> {
-        let mut floats = s.0 == TokenTag::Float;
+        let mut floats = s.0 == Tag::Float;
         let mut tokens = vec![s];
-        while let Some(tok) = self
-            .tokens
-            .next_if(|(t, _)| matches!(t, TokenTag::Number | TokenTag::Float | TokenTag::Radix))
+        while let Some(tok) =
+            self.tokens.next_if(|t| matches!(t.0, Tag::Number | Tag::Float | Tag::Radix))
         {
             self.i += 1;
             tokens.push(tok);
-            if !floats && tok.0 == TokenTag::Float {
+            if !floats && tok.0 == Tag::Float {
                 std::hint::cold_path();
                 floats = true;
             }
@@ -443,7 +451,7 @@ impl<'a> Parser<'a> {
         let mut swap = false;
         let (left, right) = match self.nodes.pop() {
             Some(left) => match self.tokens.next() {
-                Some((TokenTag::Operator, "`")) => {
+                Some(Token(Tag::Operator, "`")) => {
                     swap = true;
                     self.i += 1;
                     match self.tokens.next() {
@@ -454,7 +462,7 @@ impl<'a> Parser<'a> {
                         Some(tok) => (left, tok),
                     }
                 }
-                Some((TokenTag::Operator, _)) => {
+                Some(Token(Tag::Operator, _)) => {
                     std::hint::cold_path();
                     return err!(Syntax, "Missing operator parameter.");
                 }
@@ -493,17 +501,17 @@ impl<'a> Parser<'a> {
                 unsafe {
                     Array::try_alloc_iter(
                         &[tokens.len()],
-                        tokens.iter().map(|(tag, s)| match tag {
-                            TokenTag::Number => parse_float(s),
-                            TokenTag::Float => parse_float(s),
-                            TokenTag::Radix => parse_radix(s)?.to_float(),
+                        tokens.iter().map(|Token(tag, s)| match tag {
+                            Tag::Number => parse_float(s),
+                            Tag::Float => parse_float(s),
+                            Tag::Radix => parse_radix(s)?.to_float(),
                             _ => std::hint::unreachable_unchecked(),
                         }),
                     )
                     .map(|n| Node::Type(List::Doubles(n).into()))
                 }
             }
-        } else if tokens.len() == 1 && tokens[0].0 == TokenTag::Number {
+        } else if tokens.len() == 1 && tokens[0].0 == Tag::Number {
             Ok(Node::Type(Array::<i64>::scalar(parse_number(tokens[0].1)?).into()))
         } else if tokens.len() == 1 {
             Ok(Node::Type(Array::<i64>::scalar(parse_radix(tokens[0].1)?).into()))
@@ -511,9 +519,9 @@ impl<'a> Parser<'a> {
             unsafe {
                 Array::<i64>::try_alloc_iter(
                     &[tokens.len()],
-                    tokens.iter().map(|(tag, s)| match tag {
-                        TokenTag::Number => parse_number(s),
-                        TokenTag::Radix => parse_radix(s),
+                    tokens.iter().map(|Token(tag, s)| match tag {
+                        Tag::Number => parse_number(s),
+                        Tag::Radix => parse_radix(s),
                         _ => std::hint::unreachable_unchecked(),
                     }),
                 )
@@ -587,7 +595,7 @@ impl<'a> Parser<'a> {
     fn consume_primitive_string(&mut self, t: &'a str) -> Status<Node<'a>> {
         // let mut strings = vec![t];
         self.buf.push(t);
-        while let Some((_, s)) = self.next_if(TokenTag::String) {
+        while let Some(Token(_, s)) = self.next_if(Tag::String) {
             self.i += 1;
             self.buf.push(s);
         }
@@ -615,7 +623,7 @@ impl<'a> Parser<'a> {
 
     fn consume_primitive_unicode(&mut self, t: &'a str) -> Status<Node<'a>> {
         self.buf.push(t);
-        while let Some((_, s)) = self.next_if(TokenTag::Unicode) {
+        while let Some(Token(_, s)) = self.next_if(Tag::Unicode) {
             self.i += 1;
             self.buf.push(s);
         }
@@ -681,7 +689,7 @@ impl<'a> Parser<'a> {
     fn consume_assign(
         &mut self, head: &'a str, is_internal: bool, is_global: bool,
     ) -> Status<Node<'a>> {
-        let mut body = self.consume_upto_tag(TokenTag::Newline)?;
+        let mut body = self.consume_upto_tag(Tag::Newline)?;
 
         if !is_internal && let [Node::Type(Type::Map(m))] = body.as_slice() {
             // Account for things like:
@@ -715,7 +723,7 @@ impl<'a> Parser<'a> {
     fn consume_assign_generic(
         &mut self, head: Assignment<'a>, is_global: bool,
     ) -> Status<Node<'a>> {
-        let mut body = self.consume_upto_tag(TokenTag::Newline)?;
+        let mut body = self.consume_upto_tag(Tag::Newline)?;
 
         if !matches!(head, Assignment::Destruct(_)) {
             if self.block_op_arity(&body).is_some() {
@@ -793,21 +801,31 @@ impl<'a> Parser<'a> {
         Ok(Node::Line)
     }
 
-    fn consume_tag(&mut self, ident: TokenTag, tag: &'a str) -> Status<Node<'a>> {
-        if ident == TokenTag::Symbol && tag == "{" {
+    fn consume_tag(&mut self, ident: Tag, tag: &'a str) -> Status<Node<'a>> {
+        if ident == Tag::Symbol && tag == "{" {
             // block: [{] x + y
-            self.consume_block(TokenTag::Newline)
-        } else if ident == TokenTag::Colon {
+            self.consume_block(Tag::Newline)
+        } else if ident == Tag::Colon {
             // map: [:] { a: 1; b: 2 }
-            self.consume_map()
+            match self.tokens.next_if(|t| matches!(t.0, Tag::Colon | Tag::Colons)) {
+                None => self.consume_map(),
+                Some(Token(Tag::Colon, _)) => {
+                    self.i += 1;
+                    self.consume_assign_generic(Assignment::Destruct(vec![]), false)
+                }
+                Some(_) => {
+                    self.i += 1;
+                    self.consume_assign_generic(Assignment::Destruct(vec![]), true)
+                }
+            }
         } else {
-            Ok(Node::Tag((ident, tag)))
+            Ok(Node::Tag(Token(ident, tag)))
         }
     }
 
     #[inline]
     fn consume_internal(&mut self) -> Status<Node<'a>> {
-        if let Some((_, lit)) = self.next_if(TokenTag::Literal) {
+        if let Some(Token(_, lit)) = self.next_if(Tag::Literal) {
             self.i += 1;
             self.maybe_accessor(AccessorHead::Internal(lit))
         } else {
@@ -817,7 +835,7 @@ impl<'a> Parser<'a> {
 
     #[inline]
     fn consume_group(&mut self) -> Status<Node<'a>> {
-        let nodes = self.consume_upto_tag(TokenTag::CloseParen)?;
+        let nodes = self.consume_upto_tag(Tag::CloseParen)?;
         self.tokens.next(); // consume_upto does not consume the closing token
         self.i += 1;
         if nodes.is_empty() {
@@ -832,7 +850,7 @@ impl<'a> Parser<'a> {
     }
 
     #[inline]
-    fn consume_block(&mut self, end: TokenTag) -> Status<Node<'a>> {
+    fn consume_block(&mut self, end: Tag) -> Status<Node<'a>> {
         // Blocks contain the child scope, and these can mutate parent block
         let mut child = ScopeInternal::child(self.scope.clone());
         let mut ops = 0;
@@ -846,7 +864,7 @@ impl<'a> Parser<'a> {
             // top level scope is not mutable
             child.borrow_mut().mutate_parent = false;
         }
-        if end != TokenTag::Newline {
+        if end != Tag::Newline {
             self.tokens.next();
             self.i += 1;
         }
@@ -860,23 +878,23 @@ impl<'a> Parser<'a> {
 
     #[inline]
     fn consume_map(&mut self) -> Status<Node<'a>> {
-        if self.tokens.next_if(|(t, c)| *t == TokenTag::Symbol && *c == "{").is_none() {
+        if self.tokens.next_if(|t| t.0 == Tag::Symbol && t.1 == "{").is_none() {
             return err!(Syntax, "Expected '{'");
         }
 
         self.i += 1;
         let mut body = Vec::new();
-        while let Some(tok) = self.tokens.next_if(|(t, c)| *t != TokenTag::Symbol || *c != "}") {
+        while let Some(tok) = self.tokens.next_if(|t| t.0 != Tag::Symbol || t.1 != "}") {
             self.i += 1;
-            if let (TokenTag::Literal, name) = tok {
-                if self.tokens.next_if(|(t, _)| *t == TokenTag::Colon).is_none() {
+            if let Token(Tag::Literal, name) = tok {
+                if self.tokens.next_if(|t| t.0 == Tag::Colon).is_none() {
                     return err!(Syntax, "Expected ':'");
                 }
                 self.i += 1;
                 let mut nodes = Vec::new();
                 std::mem::swap(&mut nodes, &mut self.nodes);
                 while let Some(tok) =
-                    self.tokens.next_if(|(t, c)| *t != TokenTag::Symbol || *c != ";" && *c != "}")
+                    self.tokens.next_if(|t| t.0 != Tag::Symbol || t.1 != ";" && t.1 != "}")
                 {
                     self.i += 1;
                     match self.consume_node(tok) {
@@ -884,7 +902,7 @@ impl<'a> Parser<'a> {
                         Some(node) => self.nodes.push(node?),
                     }
                 }
-                self.tokens.next_if(|(_, c)| *c == ";");
+                self.tokens.next_if(|t| t.1 == ";");
                 Self::second_pass(&mut self.buf2, &mut self.nodes, &self.arena, &self.scope)?;
                 std::mem::swap(&mut nodes, &mut self.nodes);
                 if nodes.len() == 1 {
@@ -892,7 +910,7 @@ impl<'a> Parser<'a> {
                 } else {
                     body.push((*name, Node::Group(nodes)));
                 }
-            } else if matches!(tok.0, TokenTag::Newline | TokenTag::Tab) {
+            } else if matches!(tok.0, Tag::Newline | Tag::Tab) {
                 // skip
             } else {
                 return err!(Syntax, "Unexpected token in map");
@@ -905,22 +923,20 @@ impl<'a> Parser<'a> {
     }
 
     #[inline]
-    fn next_if(&mut self, n: TokenTag) -> Option<&'a Token<'a>> {
-        self.tokens.next_if(|(t, _)| *t == n)
+    fn next_if(&mut self, n: Tag) -> Option<&'a Token<'a>> {
+        self.tokens.next_if(|t| t.0 == n)
     }
 
     // Swaps nodes temporarily to support certain parsing
     #[inline]
-    fn consume_upto_tag(&mut self, tag: TokenTag) -> Status<Vec<Node<'a>>> {
+    fn consume_upto_tag(&mut self, tag: Tag) -> Status<Vec<Node<'a>>> {
         self.upto_store.push(tag);
         let mut nodes = Vec::new();
         std::mem::swap(&mut nodes, &mut self.nodes);
         // If we are looking for a newline, it is a definition, which groups and blocks can override
         // the one line restriction.
-        while let Some(tok) = self.tokens.next_if(|(t, _)| {
-            self.upto_store
-                .iter()
-                .all(|g| *g == TokenTag::Newline && tag != TokenTag::Newline || *g != *t)
+        while let Some(tok) = self.tokens.next_if(|Token(t, _)| {
+            self.upto_store.iter().all(|g| *g == Tag::Newline && tag != Tag::Newline || *g != *t)
         }) {
             self.i += 1;
             match self.consume_node(tok) {
@@ -939,7 +955,7 @@ impl<'a> Parser<'a> {
         let mut nodes = Vec::new();
         std::mem::swap(&mut nodes, &mut self.nodes);
         while let Some(tok) =
-            self.tokens.next_if(|(t, _)| self.upto_store.last().is_none_or(|g| *g != *t))
+            self.tokens.next_if(|t| self.upto_store.last().is_none_or(|g| *g != t.0))
         {
             self.i += 1;
             match self.consume_node(tok) {

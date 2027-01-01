@@ -7,7 +7,7 @@ use crate::builtins::{OPERATORS, SYMBOLS};
 use crate::utils::error::{Status, err};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TokenTag {
+pub enum Tag {
     /// `15`, `_3`, `e4`, `7.2`
     Number,
     Float,
@@ -24,6 +24,8 @@ pub enum TokenTag {
     /// `:`
     Colon,
     /// `::`
+    // TODO: With instants preceeding this it's is also if right now. I could use this for some
+    // other method instead, as it is distinct from `:` and lacks the overloading.
     Colons,
     /// `.`
     Dot,
@@ -47,7 +49,8 @@ pub enum TokenTag {
     EOF,
 }
 
-pub type Token<'a> = (TokenTag, &'a str);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Token<'a>(pub Tag, pub &'a str);
 
 pub struct Lexer<'a> {
     input: &'a str,
@@ -58,7 +61,7 @@ pub struct Lexer<'a> {
 
 macro_rules! tok {
     ($tag:ident, $slice:expr) => {
-        Ok((TokenTag::$tag, $slice))
+        Ok(Token(Tag::$tag, $slice))
     };
 }
 
@@ -90,7 +93,7 @@ impl<'a> Lexer<'a> {
         while let Some(stat) = self.consume_token() {
             self.tokens.push(stat?);
         }
-        self.tokens.push((TokenTag::EOF, ""));
+        self.tokens.push(Token(Tag::EOF, ""));
         Ok(())
     }
 
@@ -117,7 +120,7 @@ impl<'a> Lexer<'a> {
             '-' if self.next_if(|c| c == '-').is_some() => Ok(self.skip_comment()?),
             c if c.is_ascii_punctuation() => self.maybe_builtin(c, start),
             'u' if self.next_if(|c| c == '\'').is_some() => {
-                self.consume_string(TokenTag::Unicode, start + 1)
+                self.consume_string(Tag::Unicode, start + 1)
             }
             _ => self.consume_lit(chr, start),
             // _ => err!(Syntax, "Unrecognized token."),
@@ -130,7 +133,7 @@ impl<'a> Lexer<'a> {
                 tok!(Colons, &self.input[start..start + 2])
             }
             ':' => tok!(Colon, &self.input[start..start + 1]),
-            '\'' => self.consume_string(TokenTag::String, start),
+            '\'' => self.consume_string(Tag::String, start),
             '`' => self.maybe_word(start),
             '{' => {
                 if self.next_if(|c| c == '{').is_some() {
@@ -153,12 +156,13 @@ impl<'a> Lexer<'a> {
             ']' => {
                 // Look behind for tags
                 if self.tokens.len() > 1
-                    && matches!(self.tokens[self.tokens.len() - 2], (TokenTag::Symbol, "["))
+                    && !matches!(self.tokens[self.tokens.len() - 1].0, Tag::Colons)
+                    && matches!(self.tokens[self.tokens.len() - 2], Token(Tag::Symbol, "["))
                 {
                     let i = self.tokens.len() - 2;
-                    self.tokens.get_mut(i).unwrap().0 = TokenTag::OpenBracket;
-                } else if matches!(self.tokens.last(), Some((TokenTag::Symbol, "["))) {
-                    self.tokens.last_mut().unwrap().0 = TokenTag::OpenBracket;
+                    self.tokens.get_mut(i).unwrap().0 = Tag::OpenBracket;
+                } else if matches!(self.tokens.last(), Some(Token(Tag::Symbol, "["))) {
+                    self.tokens.last_mut().unwrap().0 = Tag::OpenBracket;
                 }
                 tok!(CloseBracket, &self.input[start..start + 1])
             }
@@ -187,7 +191,7 @@ impl<'a> Lexer<'a> {
             {
                 self.consume_number(chr, start, seen_base)
             } else if chr == '.' {
-                Ok((TokenTag::Dot, &self.input[start..start + 1]))
+                tok!(Dot, &self.input[start..start + 1])
             } else {
                 self.consume_lit(chr, start)
             }
@@ -292,7 +296,7 @@ impl<'a> Lexer<'a> {
         tok!(Literal, &self.input[start..end])
     }
 
-    fn consume_string(&mut self, tag: TokenTag, start: usize) -> Status<Token<'a>> {
+    fn consume_string(&mut self, tag: Tag, start: usize) -> Status<Token<'a>> {
         let mut lines = 0;
         let mut end = start + 2; // start is `'`, end is `'`
         let mut prev = '\'';
@@ -307,7 +311,7 @@ impl<'a> Lexer<'a> {
         }
 
         self.line += lines;
-        Ok((tag, &self.input[start + 1..end - 1]))
+        Ok(Token(tag, &self.input[start + 1..end - 1]))
     }
 
     // Symbols are one character, possibly with a colon or period following it.
@@ -338,7 +342,7 @@ impl<'a> Lexer<'a> {
         for (start, tok) in self.chars.by_ref() {
             if tok == '\n' {
                 self.line += 1;
-                return Some((TokenTag::Newline, &self.input[start..start + 1]));
+                return Some(Token(Tag::Newline, &self.input[start..start + 1]));
             }
         }
 

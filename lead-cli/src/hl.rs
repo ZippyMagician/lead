@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use lead_core::lex::{Lexer, TokenTag};
+use lead_core::lex::{self, Lexer, Tag};
 
 use rustyline::Helper;
 use rustyline::completion::Completer;
@@ -36,7 +36,7 @@ const RESET: &str = "\x1b[0m";
 const COMMENT: &str = "\x1b[90;3m";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Tag {
+pub(crate) enum Colored {
     Numeric,
     String,
     Literal,
@@ -54,11 +54,11 @@ pub(crate) enum Tag {
     EOF,
 }
 
-type Token = (Tag, usize, usize);
+type Token = (Colored, usize, usize);
 
 #[inline]
-fn color(t: Tag) -> &'static str {
-    use self::Tag::*;
+fn color(t: Colored) -> &'static str {
+    use self::Colored::*;
     match t {
         Numeric => "\x1b[36m",     // cyan
         String => "\x1b[32m",      // green
@@ -91,17 +91,17 @@ fn not_rendered(out: &mut Vec<Token>, start: usize, g: &str) {
     match g.find("--") {
         Some(i) => {
             if i > 0 {
-                out.push((Tag::Whitespace, start, start + i));
+                out.push((Colored::Whitespace, start, start + i));
             }
 
-            out.push((Tag::Comment, start + i, start + g.len()));
+            out.push((Colored::Comment, start + i, start + g.len()));
         }
-        None => out.push((Tag::Whitespace, start, start + g.len())),
+        None => out.push((Colored::Whitespace, start, start + g.len())),
     }
 }
 
 #[inline]
-pub(crate) fn parse<'a>(src: &'a str, toks: &'a [(TokenTag, &'a str)]) -> Vec<Token> {
+pub(crate) fn parse<'a>(src: &'a str, toks: &'a [lex::Token<'a>]) -> Vec<Token> {
     let mut tokens = Vec::with_capacity(2 * toks.len());
     let base = src.as_ptr().addr();
     let b = src.as_bytes();
@@ -109,17 +109,17 @@ pub(crate) fn parse<'a>(src: &'a str, toks: &'a [(TokenTag, &'a str)]) -> Vec<To
     let mut i = 0;
     let mut pos = 0;
     while i < toks.len() {
-        let (tag, s) = toks[i];
-        if tag == TokenTag::EOF {
+        let lex::Token(tag, s) = toks[i];
+        if tag == Tag::EOF {
             break;
         }
         let mut start = s.as_ptr().addr() - base;
         let mut end = start + s.len();
-        if matches!(tag, TokenTag::String | TokenTag::Unicode) {
+        if matches!(tag, Tag::String | Tag::Unicode) {
             let opener = b[start - 1];
             match tag {
-                TokenTag::String => start -= 1,
-                TokenTag::Unicode => start -= 2,
+                Tag::String => start -= 1,
+                Tag::Unicode => start -= 2,
                 _ => unsafe { std::hint::unreachable_unchecked() },
             }
             if opener == b'\'' && b.get(end) == Some(&b'\'') {
@@ -132,10 +132,23 @@ pub(crate) fn parse<'a>(src: &'a str, toks: &'a [(TokenTag, &'a str)]) -> Vec<To
         }
 
         let new_tag = match tag {
-            TokenTag::Number | TokenTag::Float | TokenTag::Radix => Tag::Numeric,
-            TokenTag::String | TokenTag::Unicode => Tag::String,
-            TokenTag::Literal => Tag::Literal,
-            TokenTag::Symbol => Tag::Symbol,
+            Tag::Number | Tag::Float | Tag::Radix => Colored::Numeric,
+            Tag::String | Tag::Unicode => Colored::String,
+            Tag::Literal => Colored::Literal,
+            Tag::Symbol => Colored::Symbol,
+            Tag::Operator if s == "@" => {
+                let begin = i;
+                // NOTE: Don't automatically 'chop' rank to 2 max currently
+                while i < toks.len() - 1
+                    && matches!(toks[i + 1].0, Tag::Number | Tag::Float | Tag::Radix)
+                {
+                    i += 1;
+                    let s = toks[i].1;
+                    end = s.as_ptr().addr() - base + s.len();
+                }
+
+                if begin != i { Colored::Rank } else { Colored::Operator }
+            }
             // TokenTag::Operator if s == "@" && i < toks.len() - 1 => {
             //     let begin = i;
             //     if matches!(toks[i + 1].0, TokenTag::Number | TokenTag::Float) {
@@ -152,35 +165,41 @@ pub(crate) fn parse<'a>(src: &'a str, toks: &'a [(TokenTag, &'a str)]) -> Vec<To
             //
             //     if begin != i { Tag::Rank } else { Tag::Operator }
             // }
-            TokenTag::Operator => Tag::Operator,
-            TokenTag::Tab | TokenTag::Newline => Tag::Whitespace,
-            TokenTag::OpenBracket => {
+            Tag::Operator => Colored::Operator,
+            Tag::Tab | Tag::Newline => Colored::Whitespace,
+            Tag::OpenBracket => {
                 // there's always newline + eof tokens
                 unsafe { std::hint::assert_unchecked(i + 2 < toks.len()) }
-                if toks[i + 1].0 == TokenTag::CloseBracket {
+                if toks[i + 1].0 == Tag::CloseBracket {
                     let s = toks[i].1;
-                    let (_, e) = toks[i + 1];
+                    let lex::Token(_, e) = toks[i + 1];
                     if e.as_ptr().addr() - s.as_ptr().addr() != 1 {
-                        Tag::Symbol
+                        Colored::Symbol
                     } else {
-                        i += if toks[i + 2].0 == TokenTag::Literal { 2 } else { 1 };
+                        i += if toks[i + 2].0 == Tag::Literal { 2 } else { 1 };
                         let s = toks[i].1;
                         end = s.as_ptr().addr() - base + s.len();
-                        Tag::Internal
+                        Colored::Internal
                     }
-                } else if toks[i + 2].0 == TokenTag::CloseBracket {
-                    i += 2;
-                    let s = toks[i].1;
-                    end = s.as_ptr().addr() - base + s.len();
-                    Tag::Tag
+                } else if toks[i + 2].0 == Tag::CloseBracket {
+                    if toks[i + 1].1.as_ptr().addr() - toks[i].1.as_ptr().addr() != 1
+                        || toks[i + 2].1.as_ptr().addr() - toks[i + 1].1.as_ptr().addr() != 1
+                    {
+                        Colored::Symbol
+                    } else {
+                        i += 2;
+                        let s = toks[i].1;
+                        end = s.as_ptr().addr() - base + s.len();
+                        Colored::Tag
+                    }
                 } else {
-                    Tag::Symbol
+                    Colored::Symbol
                 }
             }
-            TokenTag::CloseBracket => Tag::Symbol,
-            TokenTag::Colon | TokenTag::Colons => Tag::Colon,
-            TokenTag::Dot => Tag::Dot,
-            _ => Tag::Ctrl,
+            Tag::CloseBracket => Colored::Symbol,
+            Tag::Colon | Tag::Colons => Colored::Colon,
+            Tag::Dot => Colored::Dot,
+            _ => Colored::Ctrl,
         };
 
         pos = end;
@@ -191,7 +210,7 @@ pub(crate) fn parse<'a>(src: &'a str, toks: &'a [(TokenTag, &'a str)]) -> Vec<To
     if pos != src.len() {
         not_rendered(&mut tokens, pos, &src[pos..]);
     }
-    tokens.push((Tag::EOF, 0, 0));
+    tokens.push((Colored::EOF, 0, 0));
     tokens
 }
 
@@ -204,7 +223,7 @@ pub fn highlight(src: &str) -> String {
     let tokens = parse(src, lx.tokens());
     let mut out = String::new();
     for &(tag, start, end) in &tokens {
-        if tag == Tag::EOF {
+        if tag == Colored::EOF {
             break;
         }
 
