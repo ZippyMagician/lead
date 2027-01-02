@@ -238,7 +238,7 @@ impl<'a> Parser<'a> {
         let sym = symbols::Symbol::get_symbol("[").unwrap().getfn();
 
         // A bit of a hack, but whatever
-        if let Some(next) = self.tokens.peek().copied()
+        if let Some(next) = self.tokens.peek()
             && next.0 != Tag::CloseParen
             && next.0 != Tag::CloseCurly
         {
@@ -962,9 +962,7 @@ impl<'a> Parser<'a> {
                 None => break,
                 Some(node) => self.nodes.push(node?),
             }
-            if self.nodes.is_empty()
-                || check(unsafe { self.nodes.get_unchecked(self.nodes.len() - 1) })
-            {
+            if check(unsafe { self.nodes.get_unchecked(self.nodes.len() - 1) }) {
                 self.nodes.pop();
                 break;
             }
@@ -974,6 +972,7 @@ impl<'a> Parser<'a> {
         Ok(nodes)
     }
 
+    // NOTE: Same as below, this can cause weird bugs.
     #[inline(never)]
     fn second_pass<'b: 'a>(
         out: &mut Vec<Node<'b>>, nodes: &mut Vec<Node<'b>>, arena: &Arena, scope: &Scope,
@@ -1010,7 +1009,7 @@ impl<'a> Parser<'a> {
             };
             let left = match out.pop() {
                 Some(node) if Self::is_const(&node) => Self::unwrap(node),
-                Some(node) if !Self::is_fn(Some(&node)) => {
+                Some(node) if !Self::is_fn_strict(Some(&node)) => {
                     nodes.push(Node::Type(right));
                     nodes.push(Node::Function(Function::Builtin(b)));
                     nodes.push(node);
@@ -1047,12 +1046,22 @@ impl<'a> Parser<'a> {
                 && !Self::is_fn(nodes.get(j + 2))
                 && (j == 0
                     || matches!(nodes[j - 1], Node::Type(_))
-                    || Self::is_fn(Some(&nodes[j - 1])))
+                    || Self::is_fn_strict(Some(&nodes[j - 1])))
         })
     }
 
+    // NOTE: Some weird fucking bugs can occur from this being wrong
     #[inline]
     fn is_fn(node: Option<&Node<'a>>) -> bool {
+        Self::is_fn_strict(node)
+            || matches!(
+                node,
+                Some(Node::Literal(_) | Node::LiteralInternal(_) | Node::Accessor(_, _))
+            )
+    }
+
+    #[inline]
+    fn is_fn_strict(node: Option<&Node<'a>>) -> bool {
         matches!(
             node,
             Some(Node::Function(_) | Node::Op(_, _, _) | Node::BlockOpL | Node::BlockOpR)

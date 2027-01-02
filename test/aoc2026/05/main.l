@@ -1,5 +1,5 @@
-s:[]import'str'
-]i:(_1}1})":s.cut>s.cutLF[]I
+[:]:[]import'str'
+]i:(_1}1})":cut>cutLF[]I
 -- Part 1
 A:{{ -- Parses 'A->B'
 [a:::b]:y
@@ -7,13 +7,13 @@ A:{{ -- Parses 'A->B'
 (#x):x+(x=a)*b-@+a
 x
 }}
-dec::+10#.'0'-`
-enc:((:|*\0=)#`])&((12$[)#:]) -- there's no monadic scalar fill for #:
+dec: :+10#.'0'-`
+enc:((:|*\0=)#`+)&((12$[)#:]) -- there's no monadic scalar fill for #:
 F:{{ -- Main parser, takes 1 tok.
 (*/'bksp',:y):_1}x
-(*/'oct',:y):(#x):'0'++8 enc dec x	()
-('*',:y):(#x):'0'++10 enc(1}y)*@dec x	()
-('/',:y):(#x):'0'++10 enc(1}y)%`@dec x	()
+(*/'oct',:y):(#x):'0'+8 enc dec x)()
+('*',:y):(#x):'%'!<(1}y)*@dec x)()
+('/',:y):(#x):'%'!<(1}y)%`@dec x)()
 (*/'->',:y):x A y
 x,y
 }}

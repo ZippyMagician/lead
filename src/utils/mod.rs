@@ -44,13 +44,15 @@ macro_rules! check {
 }
 
 #[inline]
-pub fn maybe_utf8<'a>(v: &'a Type) -> Status<Cow<'a, str>> {
-    use crate::types::list::List::*;
-
-    match v {
-        Type::List(l @ String(_)) => l.as_str(),
-        v => Ok(Cow::Owned(v.to_string())),
+pub fn check_utf8<'a>(v: &'a Type) -> Status {
+    use crate::types::list::List::String;
+    if let Type::List(String(l)) = v {
+        for chunk in l.list().chunks_exact(l.rank()[0]) {
+            let _ = str::from_utf8(chunk)?;
+        }
     }
+
+    Ok(())
 }
 
 #[inline]

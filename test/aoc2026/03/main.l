@@ -1,5 +1,5 @@
 [cutLF:]:[]import'str'
-n:#l:'#'=;cutLF[]I    -- n is side length, l is boolean matrix
+n:#l:'#'=,":cutLF[]I  -- n is side length, l is boolean matrix
 -- Part 1
 nn:,` n
 mk:nn{l}`             -- pads 0, basically a nudge

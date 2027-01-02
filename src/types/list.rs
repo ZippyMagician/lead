@@ -881,6 +881,11 @@ impl<T: Scalar> Array<T> {
 impl Array<u8> {
     #[inline]
     pub fn as_str<'a>(&'a self) -> Status<Cow<'a, str>> {
+        if self.dims() != 1 {
+            std::hint::cold_path();
+            return err!(Value, "Expected 1 dimensional string.");
+        }
+
         match str::from_utf8(self.list()) {
             Ok(ok) => Ok(Cow::Borrowed(ok)),
             _ => err!(Value, "Invalid UTF-8 string."),
@@ -897,7 +902,14 @@ impl Array<i64> {
             .map(|&i| (0 <= i && i <= u32::MAX as i64).then(|| char::from_u32(i as u32)).flatten())
             .collect::<Option<String>>()
         {
-            Some(s) => Ok(Cow::Owned(s)),
+            Some(s) => {
+                if self.dims() != 1 {
+                    std::hint::cold_path();
+                    err!(Value, "Expected 1 dimensional string.")
+                } else {
+                    Ok(Cow::Owned(s))
+                }
+            }
             _ => err!(Value, "Invalid unicode graphemes."),
         }
     }
